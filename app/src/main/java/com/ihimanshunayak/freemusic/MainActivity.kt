@@ -253,6 +253,7 @@ import com.ihimanshunayak.freemusic.data.YtMusicRepository
 import com.ihimanshunayak.freemusic.ui.player.NowPlayingScreen
 import com.ihimanshunayak.freemusic.ui.player.rememberEngagement
 import com.ihimanshunayak.freemusic.ui.screens.DetailScreen
+import com.ihimanshunayak.freemusic.ui.screens.ArtistLibrarySong
 import com.ihimanshunayak.freemusic.ui.screens.ExploreScreen
 import com.ihimanshunayak.freemusic.ui.screens.LocalMusicScreen
 import com.ihimanshunayak.freemusic.ui.screens.HomeScreen
@@ -815,6 +816,8 @@ private fun FreeMusicApp(
     val qualityUpgradesInFlight by NerdStats.racingLossless.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
+    val artistPlaylistMemberships by viewModel.artistPlaylistMemberships.collectAsStateWithLifecycle()
+    val artistPlaylistMembershipsLoading by viewModel.artistPlaylistMembershipsLoading.collectAsStateWithLifecycle()
 
     // Settings has no tab of its own — it sits on top of whatever tab was
     // selected. A pushed album/artist page (from the player, search, etc.)
@@ -850,6 +853,41 @@ private fun FreeMusicApp(
     // for it, which is what lets a page read the same list the Library shelf is
     // drawing.
     val localPlaylists by PlaylistStore.playlists.collectAsStateWithLifecycle()
+    val artistSongs = if (detail?.type == BrowseType.ARTIST) {
+        (detail.songs as? UiState.Success)?.data.orEmpty()
+    } else {
+        emptyList()
+    }
+    val artistLibrarySongs = remember(
+        artistSongs,
+        likeStatuses,
+        artistPlaylistMemberships,
+        localPlaylists,
+    ) {
+        artistSongs.mapNotNull { song ->
+            val playlistNames = buildList {
+                addAll(artistPlaylistMemberships[song.videoId].orEmpty())
+                localPlaylists.filter { it.contains(song.videoId) }.forEach { add(it.name) }
+            }.distinct()
+            val liked = likeStatuses[song.videoId] == LikeStatus.LIKE
+            if (liked || playlistNames.isNotEmpty()) {
+                ArtistLibrarySong(song = song, liked = liked, playlistNames = playlistNames)
+            } else {
+                null
+            }
+        }
+    }
+    LaunchedEffect(detail?.browseId, artistSongs.map { it.videoId }, playlists, playlistsLoading, signedIn) {
+        if (detail?.type != BrowseType.ARTIST || artistSongs.isEmpty()) {
+            viewModel.clearArtistPlaylistMemberships()
+        } else if (playlistsLoading) {
+            viewModel.clearArtistPlaylistMemberships()
+        } else if (signedIn) {
+            viewModel.loadArtistPlaylistMemberships(artistSongs, playlists)
+        } else {
+            viewModel.clearArtistPlaylistMemberships()
+        }
+    }
     // Whether the store has anywhere to write. False only when a write has
     // actually failed, which is worth saying once on the page that makes them
     // rather than discovering one playlist at a time — see [PlaylistStore.writable].
@@ -3042,6 +3080,8 @@ private fun FreeMusicApp(
                         }
                         DetailScreen(
                             page = page,
+                            artistLibrarySongs = artistLibrarySongs,
+                            artistLibraryMembershipsLoading = artistPlaylistMembershipsLoading,
                             currentSong = player.song,
                             isPlaying = player.isPlaying,
                             listState = detailListState,

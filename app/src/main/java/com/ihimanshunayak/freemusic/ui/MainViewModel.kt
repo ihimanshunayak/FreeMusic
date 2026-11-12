@@ -929,6 +929,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _playlistsLoading = MutableStateFlow(false)
     val playlistsLoading: StateFlow<Boolean> = _playlistsLoading.asStateFlow()
 
+    // Membership of the artist page's songs in the account's own
+    // playlists. Playlist pages are scanned off the UI path; the artist page
+    // can still render its liked/local matches while this account lookup runs.
+    private val _artistPlaylistMemberships = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val artistPlaylistMemberships: StateFlow<Map<String, List<String>>> =
+        _artistPlaylistMemberships.asStateFlow()
+
+    private val _artistPlaylistMembershipsLoading = MutableStateFlow(false)
+    val artistPlaylistMembershipsLoading: StateFlow<Boolean> =
+        _artistPlaylistMembershipsLoading.asStateFlow()
+
+    private var artistPlaylistMembershipJob: Job? = null
+    private var artistPlaylistMembershipKey: String? = null
+    private var artistMembershipScopeKey: String? = null
+    private var artistMembershipEntries = mutableMapOf<Pair<String, String>, String>()
+    private val artistMembershipEdits = mutableMapOf<Pair<String, String>, Pair<String, Boolean>>()
+
     // ---- The listener's own playlists -----------------------------------
 
     /**
@@ -992,6 +1009,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.userPlaylists().onSuccess { if (identity == listenerKey()) _playlists.value = it }
             if (identity == listenerKey()) _playlistsLoading.value = false
         }
+    }
+
+    /**
+     * Finds which account playlists contain the artist page's tracks.
+     *
+     * Playlist contents are not exposed in the library feed, so each owned
+     * playlist must be read. The work is bounded to three playlists at a time,
+     * runs in the ViewModel scope, and is cancelled when the artist page or
+     * account changes.
+     */
+    fun loadArtistPlaylistMemberships(songs: List<Song>, playlists: List<UserPlaylist>) {
+        val videoIds = songs.mapTo(linkedSetOf()) { it.videoId }
+        val scopeKey = buildString {
+            append(listenerKey())
+            append('|')
+            videoIds.sorted().forEach { append(it).append(',') }
+        }
+        val key = buildString {
+            append(scopeKey).append('|')
+            playlists.forEach { append(it.playlistId).append(':').append(it.title).append(',') }
+        }
+        if (artistPlaylistMembershipKey == key) return
+
+        val scopeChanged = artistMembershipScopeKey != scopeKey
+        artistMembershipScopeKey = scopeKey
+        artistPlaylistMembershipKey = key
+        artistPlaylistMembershipJob?.cancel()
+        if (scopeChanged) {
+            artistMembershipEntries.clear()
+            artistMembershipEdits.clear()
+            publishArtistMemberships()
+        }
+        _artistPlaylistMembershipsLoading.value = false
+        if (videoIds.isEmpty() || playlists.isEmpty() || !_signedIn.value) {
+            artistMembershipEntries.clear()
+            artistMembershipEdits.clear()
+            publishArtistMemberships()
+            return
+        }
+
+        _artistPlaylistMembershipsLoading.value = true
+        artistPlaylistMembershipJob = viewModelScope.launch {
+            try {
+                val semaphore = Semaphore(permits = 3)
+                val found = coroutineScope {
+                    playlists.map { playlist ->
+                        async {
+                            semaphore.withPermit {
+                                YtMusicRepository.allSongs(playlist.browseId)
+                                    .getOrNull()
+                                    .orEmpty()
+                                    .asSequence()
+                                    .map { it.videoId }
+                                    .filter(videoIds::contains)
+                                    .distinct()
+                                    .map { videoId -> Triple(videoId, playlist.playlistId, playlist.title) }
+                                    .toList()
+                            }
+                        }
+                    }.flatMap { it.await() }
+                }
+                if (artistPlaylistMembershipKey == key) {
+                    artistMembershipEntries = found.associate { (videoId, playlistId, title) ->
+                        (videoId to playlistId) to title
+                    }.toMutableMap()
+                    artistMembershipEdits.forEach { (entry, edit) ->
+                        if (edit.second) artistMembershipEntries[entry] = edit.first
+                        else artistMembershipEntries.remove(entry)
+                    }
+                    publishArtistMemberships()
+                }
+            } finally {
+                if (artistPlaylistMembershipKey == key) {
+                    _artistPlaylistMembershipsLoading.value = false
+                    artistPlaylistMembershipJob = null
+                }
+            }
+        }
+    }
+
+    /** Stop a previous artist scan when the pushed detail page is dismissed. */
+    fun clearArtistPlaylistMemberships() {
+        artistPlaylistMembershipKey = null
+        artistMembershipScopeKey = null
+        artistPlaylistMembershipJob?.cancel()
+        artistPlaylistMembershipJob = null
+        artistMembershipEntries.clear()
+        artistMembershipEdits.clear()
+        publishArtistMemberships()
+        _artistPlaylistMembershipsLoading.value = false
+    }
+
+    private fun updateArtistPlaylistMembership(videoId: String, playlist: UserPlaylist, present: Boolean) {
+        if (artistPlaylistMembershipKey == null) return
+        val entry = videoId to playlist.playlistId
+        artistMembershipEdits[entry] = playlist.title to present
+        if (present) artistMembershipEntries[entry] = playlist.title
+        else artistMembershipEntries.remove(entry)
+        publishArtistMemberships()
+    }
+
+    private fun publishArtistMemberships() {
+        _artistPlaylistMemberships.value = artistMembershipEntries.entries
+            .groupBy(keySelector = { it.key.first }, valueTransform = { it.value })
+            .mapValues { (_, titles) -> titles.distinct() }
     }
 
     /**
@@ -1087,6 +1209,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // reachable from a row's own menu on it — so the track goes
                     // into it for the same reason [addSuggestedSong] does.
                     appendToOpenPlaylist(playlist.browseId, song, added[song.videoId])
+                    updateArtistPlaylistMembership(song.videoId, playlist, present = true)
                     onResult(false)
                 },
                 onFailure = {},
@@ -1132,6 +1255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // newest, which is the order the feed itself comes in.
                     _playlists.value = listOf(created) +
                         _playlists.value.filterNot { it.playlistId == created.playlistId }
+                    if (song != null) updateArtistPlaylistMembership(song.videoId, created, present = true)
                     editPlaylistShelf { items ->
                         listOf(
                             ShelfItem(
@@ -1164,6 +1288,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ).fold(
                 onSuccess = {
                     libraryStale = true
+                    _playlists.value.firstOrNull { it.browseId == browseId }?.let { playlist ->
+                        updateArtistPlaylistMembership(song.videoId, playlist, present = false)
+                    }
                     _detailStack.value = _detailStack.value.map { page ->
                         val songs = (page.songs as? UiState.Success)?.data
                         if (page.browseId != browseId || songs == null) {
@@ -1217,6 +1344,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     appendToOpenPlaylist(browseId, song, added[song.videoId])
+                    _playlists.value.firstOrNull { it.browseId == browseId }?.let { playlist ->
+                        updateArtistPlaylistMembership(song.videoId, playlist, present = true)
+                    }
                 },
                 onFailure = {},
             )
@@ -3193,6 +3323,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearListenerState(restoreCached: Boolean = false) {
+        clearArtistPlaylistMemberships()
         _account.value = null
         likedSyncJob?.cancel()
         LikeState.clear()

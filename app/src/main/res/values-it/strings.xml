@@ -1442,4 +1442,7 @@
     <string name="update_check_checking">Checking for updates…</string>
     <string name="update_check_up_to_date">You’re on the latest version.</string>
     <string name="update_check_failed">Couldn’t check for updates. Try again later.</string>
+    <string name="artist_library_section">In your library</string>
+    <string name="artist_library_checking">Checking your playlists&#8230;</string>
+    <string name="artist_library_liked">Liked</string>
 </resources>

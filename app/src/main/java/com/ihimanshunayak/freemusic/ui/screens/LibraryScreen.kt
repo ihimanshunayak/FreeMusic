@@ -1,6 +1,7 @@
 package com.ihimanshunayak.freemusic.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +41,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +69,7 @@ import com.ihimanshunayak.freemusic.ui.components.PullToRefresh
 import com.ihimanshunayak.freemusic.ui.components.SHELF_CARD_WIDTH
 import com.ihimanshunayak.freemusic.ui.components.libraryGrid
 import com.ihimanshunayak.freemusic.ui.components.librarySkeleton
+import com.ihimanshunayak.freemusic.ui.components.lightweightLiquidGlass
 import com.ihimanshunayak.freemusic.ui.player.MeshGradientBackground
 import com.ihimanshunayak.freemusic.ui.player.rememberArtworkColors
 import com.ihimanshunayak.freemusic.ui.replay.ReplayCardRow
@@ -195,12 +200,7 @@ fun LibraryScreen(
             contentPadding = contentPadding,
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.library),
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-                )
+                LibraryHeading()
             }
             item(key = "sound-intelligence") {
                 LibrarySoundIntelligence(
@@ -251,7 +251,7 @@ fun LibraryScreen(
                     onItemLongPress = onShelfItemLongPress,
                     onShowAll = { onShowAll(mineShelf) },
                     leadingCard = {
-                        NewShelfCard(
+                        LibraryNewShelfCard(
                             icon = FreeMusicIcons.Plus,
                             label = stringResource(R.string.new_playlist),
                             subtitle = stringResource(R.string.on_device),
@@ -272,7 +272,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            item(key = "shelf:shared") {
+            if (signedIn) item(key = "shelf:shared") {
                 val sharedShelf = HomeShelf(
                     title = stringResource(R.string.shared_playlists),
                     items = collabSummaries.map { summary ->
@@ -295,7 +295,7 @@ fun LibraryScreen(
                     onItemLongPress = onShelfItemLongPress,
                     onShowAll = { onShowAll(sharedShelf) },
                     leadingCard = {
-                        NewShelfCard(
+                        LibraryNewShelfCard(
                             icon = FreeMusicIcons.Plus,
                             label = stringResource(R.string.shared_playlist_new),
                             subtitle = stringResource(R.string.my_playlists),
@@ -470,6 +470,122 @@ fun LibraryScreen(
     }
 }
 
+/** A quiet, layered title treatment that gives the collection page a clear entrance. */
+@Composable
+private fun LibraryHeading() {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .lightweightLiquidGlass(
+                shape = RoundedCornerShape(30.dp),
+                fallbackColor = colors.surfaceContainerHigh.copy(alpha = 0.82f),
+            )
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.20f),
+                        Color(0xFFDF83B7).copy(alpha = 0.08f),
+                        Color.Transparent,
+                    ),
+                ),
+            )
+            .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(30.dp))
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(92.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.48f), Color.Transparent),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = FreeMusicIcons.MusicNote,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        Column(Modifier.align(Alignment.CenterStart)) {
+            Text(
+                text = stringResource(R.string.library),
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.onBackground,
+            )
+        }
+    }
+}
+
+/** The creation tile uses the same glass and accent as the Library hero. */
+@Composable
+private fun LibraryNewShelfCard(
+    icon: ImageVector,
+    label: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
+    val shape = RoundedCornerShape(18.dp)
+    Column(modifier.clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .lightweightLiquidGlass(shape, colors.surfaceContainerHigh)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accent.copy(alpha = 0.26f),
+                            Color(0xFFDF83B7).copy(alpha = 0.14f),
+                        ),
+                    ),
+                )
+                .border(1.dp, accent.copy(alpha = 0.38f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .lightweightLiquidGlass(RoundedCornerShape(50), accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** Personal listening totals and the genre split, drawn above the Library shelves. */
 @Composable
 private fun LibrarySoundIntelligence(
@@ -481,9 +597,10 @@ private fun LibrarySoundIntelligence(
     val genresEnabled by AppSettings.replayGenres.collectAsStateWithLifecycle()
     val canLoadGenres = genresEnabled && ArtistFacts.genresAvailable
     val colors = MaterialTheme.colorScheme
+    val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
     val insightColors = listOf(
-        colors.primary,
-        colors.tertiary,
+        accent,
+        Color(0xFFDF83B7),
         Color(0xFFD7A85A),
         Color(0xFF8C9EFF),
         Color(0xFF72C8AE),
@@ -506,11 +623,17 @@ private fun LibrarySoundIntelligence(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(listeningShape)
+                .lightweightLiquidGlass(listeningShape, colors.surfaceContainerHigh)
                 .background(
                     Brush.linearGradient(
-                        listOf(colors.surfaceContainerHigh, colors.surfaceVariant.copy(alpha = 0.88f)),
+                        listOf(
+                            accent.copy(alpha = 0.16f),
+                            Color.Transparent,
+                            Color(0xFFDF83B7).copy(alpha = 0.05f),
+                        ),
                     ),
                 )
+                .border(1.dp, accent.copy(alpha = 0.30f), listeningShape)
                 .clickable(onClick = onOpenListening)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
@@ -572,7 +695,16 @@ private fun LibrarySoundIntelligence(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(genreShape)
-                .background(colors.surfaceContainerHigh)
+                .lightweightLiquidGlass(genreShape, colors.surfaceContainerHigh)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFFDF83B7).copy(alpha = 0.11f),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
+                .border(1.dp, Color(0xFFDF83B7).copy(alpha = 0.28f), genreShape)
                 .clickable(onClick = onOpenGenres)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
@@ -654,6 +786,10 @@ private fun ReplayBanner(card: ReplayHeroCard?, onClick: () -> Unit) {
             .padding(horizontal = PAGE_GUTTER, vertical = 6.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
+            .lightweightLiquidGlass(
+                shape = RoundedCornerShape(18.dp),
+                fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
             .clickable(onClick = onClick),
     ) {
         // Behind the row and sized to it rather than given a height of its own,
@@ -742,7 +878,7 @@ private fun PlaylistShelf(
         onShowAll = onShowAll,
         pinnedPlaylists = pinnedPlaylists,
         leadingCard = {
-            NewShelfCard(
+            LibraryNewShelfCard(
                 icon = FreeMusicIcons.Plus,
                 label = stringResource(R.string.new_playlist),
                 subtitle = stringResource(R.string.saved_to_youtube_music),
@@ -835,7 +971,7 @@ fun LibraryGridPage(
         ) {
             if (onNewPlaylist != null) {
                 item(key = "leading") {
-                    NewShelfCard(
+                    LibraryNewShelfCard(
                         icon = FreeMusicIcons.Plus,
                         label = stringResource(R.string.new_playlist),
                         subtitle = stringResource(R.string.saved_to_youtube_music),

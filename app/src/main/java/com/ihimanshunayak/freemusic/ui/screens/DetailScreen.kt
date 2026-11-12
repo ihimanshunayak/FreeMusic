@@ -137,6 +137,13 @@ private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
 
+/** An artist song that the listener has liked or playlisted. */
+data class ArtistLibrarySong(
+    val song: Song,
+    val liked: Boolean,
+    val playlistNames: List<String>,
+)
+
 /** The artist photo, very slightly taller than it is wide. */
 private const val ARTIST_PHOTO_RATIO = 0.95f
 
@@ -240,6 +247,10 @@ fun DetailScreen(
      * page whose header never offered the button.
      */
     onToggleSubscription: (() -> Unit)? = null,
+    /** Artist songs already in the listener's library. */
+    artistLibrarySongs: List<ArtistLibrarySong> = emptyList(),
+    /** True while the account playlists are being checked for these tracks. */
+    artistLibraryMembershipsLoading: Boolean = false,
     /**
      * How the track list is ordered — the release's own running order by
      * default, or alphabetical. Owned by the caller rather than this page
@@ -493,6 +504,35 @@ fun DetailScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if (artistLibrarySongs.isNotEmpty() || artistLibraryMembershipsLoading) {
+                            Spacer(Modifier.height(20.dp))
+                            SectionHeading(stringResource(R.string.artist_library_section), palette)
+                            if (artistLibraryMembershipsLoading) {
+                                Text(
+                                    text = stringResource(R.string.artist_library_checking),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.onBackgroundVariant,
+                                    modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+                                )
+                            }
+                            val likedLabel = stringResource(R.string.artist_library_liked)
+                            artistLibrarySongs.forEach { entry ->
+                                val status = (if (entry.liked) listOf(likedLabel) else emptyList())
+                                    .plus(entry.playlistNames)
+                                    .joinToString(" · ")
+                                CompactSongRow(
+                                    song = entry.song,
+                                    palette = palette,
+                                    onClick = {
+                                        val index = state.data.indexOfFirst { it.videoId == entry.song.videoId }
+                                        if (index >= 0) onSongClick(state.data, index)
+                                    },
+                                    onLongPress = { onSongLongPress(entry.song) },
+                                    downloadedTint = downloadedTint,
+                                    membershipLabel = status,
+                                )
                             }
                         }
                     }
@@ -1432,6 +1472,7 @@ private fun CompactSongRow(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     downloadedTint: Color? = null,
+    membershipLabel: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1471,6 +1512,15 @@ private fun CompactSongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (membershipLabel != null) {
+                Text(
+                    text = membershipLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)

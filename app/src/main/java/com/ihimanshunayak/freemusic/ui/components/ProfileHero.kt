@@ -214,14 +214,7 @@ private fun SignedInHero(
         Box(
             modifier = Modifier
                 .size(112.dp)
-                .clip(CircleShape)
-                .then(
-                    if (isLiquidGlassEnabled()) {
-                        Modifier.liquidGlass(CircleShape)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .lightweightLiquidGlass(CircleShape, palette.elevated),
             contentAlignment = Alignment.Center,
         ) {
             if (effectiveAvatar != null) {
@@ -350,17 +343,7 @@ private fun StatusPill(
 ) {
     val shape = RoundedCornerShape(50)
     val base = Modifier
-        .clip(shape)
-        .then(
-            if (isLiquidGlassEnabled()) {
-                Modifier.liquidGlass(shape)
-            } else {
-                Modifier.background(
-                    color = contentColor.copy(alpha = 0.10f),
-                    shape = shape,
-                )
-            },
-        )
+        .lightweightLiquidGlass(shape, contentColor.copy(alpha = 0.10f))
         .clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 8.dp)
     Row(
@@ -404,17 +387,7 @@ private fun StreakChip(
     if (streak <= 0) return
     val shape = RoundedCornerShape(50)
     val base = Modifier
-        .clip(shape)
-        .then(
-            if (isLiquidGlassEnabled()) {
-                Modifier.liquidGlass(shape)
-            } else {
-                Modifier.background(
-                    color = contentColor.copy(alpha = 0.10f),
-                    shape = shape,
-                )
-            },
-        )
+        .lightweightLiquidGlass(shape, contentColor.copy(alpha = 0.10f))
         .padding(horizontal = 16.dp, vertical = 9.dp)
     Row(
         modifier = base,
@@ -500,17 +473,7 @@ private fun StatTile.StatTileBox(
     val shape = RoundedCornerShape(20.dp)
     val base = modifier
         .heightIn(min = 78.dp)
-        .clip(shape)
-        .then(
-            if (isLiquidGlassEnabled()) {
-                Modifier.liquidGlass(shape)
-            } else {
-                Modifier.background(
-                    color = onPalette.copy(alpha = 0.08f),
-                    shape = shape,
-                )
-            },
-        )
+        .lightweightLiquidGlass(shape, onPalette.copy(alpha = 0.08f))
         .padding(horizontal = 14.dp, vertical = 12.dp)
     Column(
         modifier = base,
@@ -559,17 +522,7 @@ private fun EditProfileButton(
         .fillMaxWidth()
         .padding(horizontal = 16.dp)
         .heightIn(min = 48.dp)
-        .clip(shape)
-        .then(
-            if (isLiquidGlassEnabled()) {
-                Modifier.liquidGlass(shape)
-            } else {
-                Modifier.background(
-                    color = contentColor.copy(alpha = 0.12f),
-                    shape = shape,
-                )
-            },
-        )
+        .lightweightLiquidGlass(shape, contentColor.copy(alpha = 0.12f))
         .clickable(onClick = onClick)
         .padding(horizontal = 18.dp, vertical = 12.dp)
     Row(

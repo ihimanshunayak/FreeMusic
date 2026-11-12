@@ -91,9 +91,9 @@ import com.ihimanshunayak.freemusic.data.model.ROW_ART_PX
 import com.ihimanshunayak.freemusic.data.profile.ProfileStats
 import com.ihimanshunayak.freemusic.data.profile.ProfileTopSong
 import com.ihimanshunayak.freemusic.data.settings.AppSettings
-import com.ihimanshunayak.freemusic.ui.components.ArtworkBackdrop
+import com.ihimanshunayak.freemusic.ui.components.ArtworkWash
 import com.ihimanshunayak.freemusic.ui.components.ProfileHero
-import com.ihimanshunayak.freemusic.ui.components.isLiquidGlassEnabled
+import com.ihimanshunayak.freemusic.ui.components.lightweightLiquidGlass
 import com.ihimanshunayak.freemusic.ui.components.liquidGlass
 import com.ihimanshunayak.freemusic.ui.replay.formatDay
 import com.ihimanshunayak.freemusic.ui.replay.formatHour
@@ -176,16 +176,12 @@ fun AccountAndScrobblingScreen(
             .fillMaxSize()
             .background(palette.background),
     ) {
-        // The wash at the top of the page: the avatar, blurred to a colour.
-        // It runs under the top bar rather than starting below it, which
-        // is why this page is treated as artwork-led by the host — the
-        // upside-down top scrim would paint a solid band straight over it.
-        ArtworkBackdrop(
+        // Use palette colours for the avatar wash without a full-screen
+        // RenderEffect. Profile already draws several translucent controls.
+        ArtworkWash(
             palette = palette,
-            imageUrl = avatarUrl.takeIf { it.isNotBlank() },
             modifier = Modifier.matchParentSize(),
             washFraction = PROFILE_WASH_FRACTION,
-            artPx = PROFILE_HEADER_ART_PX,
         )
 
         LazyColumn(
@@ -671,17 +667,7 @@ private fun InsightsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(shape)
-            .then(
-                if (isLiquidGlassEnabled()) {
-                    Modifier.liquidGlass(shape)
-                } else {
-                    Modifier.background(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = shape,
-                    )
-                },
-            )
+            .lightweightLiquidGlass(shape, MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -900,16 +886,13 @@ private fun EmptyStateCard(title: String, body: String) {
 // -----------------------------------------------------------------------------
 
 /**
- * How far down the page the avatar's blur reaches.
+ * How far down the page the avatar's colour reaches.
  *
  * A third of the screen: enough for the whole identity block to sit on the
  * picture's colour, and not so much that the wash is still colour at the
  * foot of a long page.
  */
 private const val PROFILE_WASH_FRACTION = 0.34f
-
-/** The avatar's own size, which is what the page is reading for its palette. */
-private const val PROFILE_HEADER_ART_PX = 320
 
 /** Plays needed for the first badge. */
 private const val STARTER_PLAYS = 100L
