@@ -75,6 +75,7 @@ import com.ihimanshunayak.freemusic.ui.player.rememberArtworkColors
 import com.ihimanshunayak.freemusic.ui.replay.ReplayCardRow
 import com.ihimanshunayak.freemusic.ui.replay.ReplayHeroCard
 import com.ihimanshunayak.freemusic.ui.replay.ReplayStoryPage
+import com.ihimanshunayak.freemusic.ui.replay.formatHour
 import com.ihimanshunayak.freemusic.ui.replay.formatListening
 import com.ihimanshunayak.freemusic.ui.replay.replayCount
 import java.util.Locale
@@ -393,15 +394,7 @@ fun LibraryScreen(
                     onShowAll = { onShowAll(onDeviceShelf) },
                 )
             }
-            if (!signedIn) {
-                item {
-                    MessageState(
-                        message = stringResource(R.string.library_sign_in_description),
-                        actionLabel = stringResource(R.string.sign_in),
-                        onAction = onSignIn,
-                    )
-                }
-            } else when (state) {
+            if (signedIn) when (state) {
                 is UiState.Loading -> librarySkeleton()
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(R.string.retry), onAction = onRetry)
@@ -470,59 +463,68 @@ fun LibraryScreen(
                     )
                 }
             }
+            if (!signedIn) {
+                item(key = "library-sign-in") {
+                    MessageState(
+                        message = stringResource(R.string.library_sign_in_description),
+                        actionLabel = stringResource(R.string.sign_in),
+                        onAction = onSignIn,
+                    )
+                }
+            }
         }
     }
 }
 
-/** A restrained title leaves the first viewport for the listener's collections. */
+/** The Library's glass hero stays recognizable without hiding the first shelf. */
 @Composable
 private fun LibraryHeading() {
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(28.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 18.dp, bottom = 20.dp),
+            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .height(112.dp)
+            .clip(shape)
+            .lightweightLiquidGlass(shape, colors.surfaceContainerHigh.copy(alpha = 0.82f))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.23f),
+                        colors.surfaceContainerHigh.copy(alpha = 0.28f),
+                        Color(0xFFDF83B7).copy(alpha = 0.10f),
+                    ),
+                ),
+            )
+            .border(1.dp, accent.copy(alpha = 0.42f), shape)
+            .padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.library),
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.onBackground,
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier
-                    .width(52.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(accent, Color(0xFFDF83B7).copy(alpha = 0.45f)),
-                        ),
-                    ),
-            )
-        }
+        Text(
+            text = stringResource(R.string.library),
+            style = MaterialTheme.typography.displaySmall,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         Box(
             modifier = Modifier
-                .size(58.dp)
-                .clip(shape)
-                .lightweightLiquidGlass(shape, colors.surfaceContainerHigh)
+                .size(84.dp)
                 .background(
-                    Brush.linearGradient(
-                        listOf(accent.copy(alpha = 0.28f), Color(0xFFDF83B7).copy(alpha = 0.10f)),
+                    Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.42f), Color.Transparent),
                     ),
-                )
-                .border(1.dp, accent.copy(alpha = 0.45f), shape),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = FreeMusicIcons.MusicNote,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(34.dp),
             )
         }
     }
@@ -640,7 +642,7 @@ private fun LibraryNewShelfCard(
     }
 }
 
-/** Two compact glass tiles keep listening insights visible without burying saved music. */
+/** Listening context and the actual genre split share one readable glass surface. */
 @Composable
 private fun LibrarySoundIntelligence(
     summary: ReplaySummary?,
@@ -652,23 +654,28 @@ private fun LibrarySoundIntelligence(
     val canLoadGenres = genresEnabled && ArtistFacts.genresAvailable
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
-    val hasListening = summary != null && !summary.isEmpty
-    val listeningValue = if (hasListening) formatListening(context, summary.totalMs) else "—"
+    val shape = RoundedCornerShape(24.dp)
+    val listeningValue = summary?.takeUnless { it.isEmpty }?.let { formatListening(context, it.totalMs) } ?: "—"
     val listeningDetail = when {
         summary == null -> stringResource(R.string.library_insights_loading)
-        !hasListening -> stringResource(R.string.replay_empty_description)
-        else -> context.replayCount(summary.totalPlays, R.plurals.replay_play_count)
+        summary.isEmpty -> stringResource(R.string.replay_empty_description)
+        else -> buildString {
+            append(context.replayCount(summary.totalPlays, R.plurals.replay_play_count))
+            summary.peakHour?.let { hour ->
+                append(" · ")
+                append(context.getString(R.string.library_peak_time, formatHour(context, hour)))
+            }
+        }
     }
-    val topGenre = summary?.genres?.firstOrNull()
+    val genres = summary?.genres.orEmpty().filter { it.ms > 0L }.take(4)
     val genreTotal = summary?.genres.orEmpty().sumOf { it.ms }
-    val genreDetail = when {
-        topGenre != null && genreTotal > 0L ->
-            ((topGenre.ms.toDouble() / genreTotal * 100).roundToInt()).toString() + "%"
+    val genreEmptyDetail = when {
         summary == null -> stringResource(R.string.library_insights_loading)
         !genresEnabled -> stringResource(R.string.replay_genres_disabled_subtitle)
         !canLoadGenres -> stringResource(R.string.library_genres_need_key)
         else -> stringResource(R.string.genres_pending)
     }
+    val genreTints = listOf(Color(0xFFDF83B7), accent, Color(0xFF72C8AE), Color(0xFFD7A85A))
 
     Column(
         modifier = Modifier
@@ -681,81 +688,54 @@ private fun LibrarySoundIntelligence(
             color = colors.onBackground,
         )
         Spacer(Modifier.height(14.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            LibraryInsightCard(
-                icon = FreeMusicIcons.Clock,
-                title = stringResource(R.string.library_listening_time),
-                value = listeningValue,
-                detail = listeningDetail,
-                tint = accent,
-                onClick = onOpenListening,
-                modifier = Modifier.weight(1f),
-            )
-            LibraryInsightCard(
-                icon = FreeMusicIcons.Mix,
-                title = stringResource(R.string.library_genre_distribution),
-                value = topGenre?.title ?: "—",
-                detail = genreDetail,
-                tint = Color(0xFFDF83B7),
-                onClick = onOpenGenres,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibraryInsightCard(
-    icon: ImageVector,
-    title: String,
-    value: String,
-    detail: String,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(24.dp)
-    Box(
-        modifier = modifier
-            .height(170.dp)
-            .clip(shape)
-            .lightweightLiquidGlass(shape, colors.surfaceContainerHigh.copy(alpha = 0.82f))
-            .background(
-                Brush.linearGradient(
-                    listOf(tint.copy(alpha = 0.22f), Color.Transparent, tint.copy(alpha = 0.07f)),
-                ),
-            )
-            .border(1.dp, tint.copy(alpha = 0.38f), shape)
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .size(112.dp)
-                .background(
-                    Brush.radialGradient(
-                        listOf(tint.copy(alpha = 0.22f), Color.Transparent),
-                    ),
-                ),
-        )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp),
+                .fillMaxWidth()
+                .clip(shape)
+                .lightweightLiquidGlass(shape, colors.surfaceContainerHigh.copy(alpha = 0.82f))
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.15f), Color.Transparent, Color(0xFFDF83B7).copy(alpha = 0.07f)),
+                    ),
                 )
-                Spacer(Modifier.weight(1f))
+                .border(1.dp, accent.copy(alpha = 0.34f), shape),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenListening)
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = FreeMusicIcons.Clock,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.library_listening_time),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        text = listeningDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = listeningValue,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
                 Icon(
                     imageVector = FreeMusicIcons.ChevronRight,
                     contentDescription = null,
@@ -763,29 +743,78 @@ private fun LibraryInsightCard(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Column {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline.copy(alpha = 0.22f)))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenGenres)
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = FreeMusicIcons.Mix,
+                        contentDescription = null,
+                        tint = genreTints.first(),
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        text = stringResource(R.string.library_genre_distribution),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = FreeMusicIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (genres.isEmpty() || genreTotal <= 0L) {
+                    Text(
+                        text = genreEmptyDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else genres.forEachIndexed { index, genre ->
+                    val share = (genre.ms.toFloat() / genreTotal).coerceIn(0f, 1f)
+                    val tint = genreTints[index % genreTints.size]
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = genre.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${(share * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(tint.copy(alpha = 0.18f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(share)
+                                .height(6.dp)
+                                .background(tint, RoundedCornerShape(50)),
+                        )
+                    }
+                    if (index != genres.lastIndex) Spacer(Modifier.height(12.dp))
+                }
             }
         }
     }
