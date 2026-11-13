@@ -75,7 +75,6 @@ import com.ihimanshunayak.freemusic.ui.player.rememberArtworkColors
 import com.ihimanshunayak.freemusic.ui.replay.ReplayCardRow
 import com.ihimanshunayak.freemusic.ui.replay.ReplayHeroCard
 import com.ihimanshunayak.freemusic.ui.replay.ReplayStoryPage
-import com.ihimanshunayak.freemusic.ui.replay.formatHour
 import com.ihimanshunayak.freemusic.ui.replay.formatListening
 import com.ihimanshunayak.freemusic.ui.replay.replayCount
 import java.util.Locale
@@ -188,11 +187,20 @@ fun LibraryScreen(
 ) {
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(R.string.on_device)
+    val colors = MaterialTheme.colorScheme
+    val backdropTint = if (colors.background.luminance() > 0.5f) {
+        colors.primary.copy(alpha = 0.08f)
+    } else {
+        Color(0xFF8061C8).copy(alpha = 0.16f)
+    }
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
         state = pullState,
-        modifier = modifier,
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .background(Brush.verticalGradient(listOf(backdropTint, Color.Transparent))),
     ) {
         LazyColumn(
             state = listState,
@@ -201,32 +209,6 @@ fun LibraryScreen(
         ) {
             item {
                 LibraryHeading()
-            }
-            item(key = "sound-intelligence") {
-                LibrarySoundIntelligence(
-                    summary = replaySummary,
-                    onOpenListening = { onOpenReplay(ReplayStoryPage.MINUTES) },
-                    onOpenGenres = { onOpenReplay(ReplayStoryPage.GENRES) },
-                )
-            }
-            // Drawn whether or not anything has been played: with nothing behind
-            // it the page still has to say the feature exists, or the only way
-            // to discover it is to have already used it.
-            item(key = "replay") {
-                if (replayCards.isEmpty()) {
-                    // Keep Replay discoverable before there is enough listening
-                    // data to deal the personalised cards.
-                    ReplayBanner(null) { onOpenReplay(ReplayStoryPage.INTRO) }
-                } else {
-                    ReplayCardRow(
-                        cards = replayCards,
-                        holder = replayHolder,
-                        memberSince = replayMemberSince,
-                        onCardClick = onOpenReplay,
-                        modifier = Modifier.padding(vertical = 6.dp),
-                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                    )
-                }
             }
             item(key = "shelf:mine") {
                 val mineShelf = HomeShelf(
@@ -256,6 +238,7 @@ fun LibraryScreen(
                             label = stringResource(R.string.new_playlist),
                             subtitle = stringResource(R.string.on_device),
                             onClick = onCreatePlaylist,
+                            compact = devicePlaylists.isEmpty(),
                         )
                     },
                 )
@@ -300,6 +283,7 @@ fun LibraryScreen(
                             label = stringResource(R.string.shared_playlist_new),
                             subtitle = stringResource(R.string.my_playlists),
                             onClick = onCreateCollabPlaylist,
+                            compact = collabSummaries.isEmpty(),
                         )
                     },
                 )
@@ -417,9 +401,7 @@ fun LibraryScreen(
                         onAction = onSignIn,
                     )
                 }
-                return@LazyColumn
-            }
-            when (state) {
+            } else when (state) {
                 is UiState.Loading -> librarySkeleton()
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(R.string.retry), onAction = onRetry)
@@ -466,77 +448,149 @@ fun LibraryScreen(
                     }
                 }
             }
+            item(key = "sound-intelligence") {
+                LibrarySoundIntelligence(
+                    summary = replaySummary,
+                    onOpenListening = { onOpenReplay(ReplayStoryPage.MINUTES) },
+                    onOpenGenres = { onOpenReplay(ReplayStoryPage.GENRES) },
+                )
+            }
+            // Replay remains reachable even before the listener has any history.
+            item(key = "replay") {
+                if (replayCards.isEmpty()) {
+                    ReplayBanner(null) { onOpenReplay(ReplayStoryPage.INTRO) }
+                } else {
+                    ReplayCardRow(
+                        cards = replayCards,
+                        holder = replayHolder,
+                        memberSince = replayMemberSince,
+                        onCardClick = onOpenReplay,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    )
+                }
+            }
         }
     }
 }
 
-/** A quiet, layered title treatment that gives the collection page a clear entrance. */
+/** A restrained title leaves the first viewport for the listener's collections. */
 @Composable
 private fun LibraryHeading() {
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
-    Box(
+    val shape = RoundedCornerShape(20.dp)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .lightweightLiquidGlass(
-                shape = RoundedCornerShape(30.dp),
-                fallbackColor = colors.surfaceContainerHigh.copy(alpha = 0.82f),
-            )
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.20f),
-                        Color(0xFFDF83B7).copy(alpha = 0.08f),
-                        Color.Transparent,
-                    ),
-                ),
-            )
-            .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(30.dp))
-            .padding(horizontal = 22.dp, vertical = 20.dp),
+            .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 18.dp, bottom = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.library),
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier
+                    .width(52.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(accent, Color(0xFFDF83B7).copy(alpha = 0.45f)),
+                        ),
+                    ),
+            )
+        }
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(92.dp)
-                .clip(RoundedCornerShape(50))
+                .size(58.dp)
+                .clip(shape)
+                .lightweightLiquidGlass(shape, colors.surfaceContainerHigh)
                 .background(
-                    Brush.radialGradient(
-                        listOf(accent.copy(alpha = 0.48f), Color.Transparent),
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.28f), Color(0xFFDF83B7).copy(alpha = 0.10f)),
                     ),
-                ),
+                )
+                .border(1.dp, accent.copy(alpha = 0.45f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = FreeMusicIcons.MusicNote,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(36.dp),
-            )
-        }
-        Column(Modifier.align(Alignment.CenterStart)) {
-            Text(
-                text = stringResource(R.string.library),
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.onBackground,
+                modifier = Modifier.size(28.dp),
             )
         }
     }
 }
 
-/** The creation tile uses the same glass and accent as the Library hero. */
+/** The creation tile uses the same glass and accent as the Library heading. */
 @Composable
 private fun LibraryNewShelfCard(
     icon: ImageVector,
     label: String,
     subtitle: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
+    compact: Boolean = false,
+    modifier: Modifier = Modifier.width(if (compact) 280.dp else SHELF_CARD_WIDTH),
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
     val shape = RoundedCornerShape(18.dp)
+    if (compact) {
+        Row(
+            modifier = modifier
+                .height(82.dp)
+                .clip(shape)
+                .lightweightLiquidGlass(shape, colors.surfaceContainerHigh)
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.22f), Color(0xFFDF83B7).copy(alpha = 0.08f)),
+                    ),
+                )
+                .border(1.dp, accent.copy(alpha = 0.38f), shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .lightweightLiquidGlass(RoundedCornerShape(16.dp), accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                FreeMusicIcons.ChevronRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        return
+    }
     Column(modifier.clickable(onClick = onClick)) {
         Box(
             modifier = Modifier
@@ -586,7 +640,7 @@ private fun LibraryNewShelfCard(
     }
 }
 
-/** Personal listening totals and the genre split, drawn above the Library shelves. */
+/** Two compact glass tiles keep listening insights visible without burying saved music. */
 @Composable
 private fun LibrarySoundIntelligence(
     summary: ReplaySummary?,
@@ -598,180 +652,139 @@ private fun LibrarySoundIntelligence(
     val canLoadGenres = genresEnabled && ArtistFacts.genresAvailable
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color(0xFF6450C8) else Color(0xFF9E8BFF)
-    val insightColors = listOf(
-        accent,
-        Color(0xFFDF83B7),
-        Color(0xFFD7A85A),
-        Color(0xFF8C9EFF),
-        Color(0xFF72C8AE),
-    )
+    val hasListening = summary != null && !summary.isEmpty
+    val listeningValue = if (hasListening) formatListening(context, summary.totalMs) else "—"
+    val listeningDetail = when {
+        summary == null -> stringResource(R.string.library_insights_loading)
+        !hasListening -> stringResource(R.string.replay_empty_description)
+        else -> context.replayCount(summary.totalPlays, R.plurals.replay_play_count)
+    }
+    val topGenre = summary?.genres?.firstOrNull()
+    val genreTotal = summary?.genres.orEmpty().sumOf { it.ms }
+    val genreDetail = when {
+        topGenre != null && genreTotal > 0L ->
+            ((topGenre.ms.toDouble() / genreTotal * 100).roundToInt()).toString() + "%"
+        summary == null -> stringResource(R.string.library_insights_loading)
+        !genresEnabled -> stringResource(R.string.replay_genres_disabled_subtitle)
+        !canLoadGenres -> stringResource(R.string.library_genres_need_key)
+        else -> stringResource(R.string.genres_pending)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = PAGE_GUTTER, vertical = 12.dp),
     ) {
         Text(
             text = stringResource(R.string.library_sound_intelligence),
             style = MaterialTheme.typography.titleLarge,
             color = colors.onBackground,
         )
-
-        val listeningShape = RoundedCornerShape(28.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(listeningShape)
-                .lightweightLiquidGlass(listeningShape, colors.surfaceContainerHigh)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            accent.copy(alpha = 0.16f),
-                            Color.Transparent,
-                            Color(0xFFDF83B7).copy(alpha = 0.05f),
-                        ),
-                    ),
-                )
-                .border(1.dp, accent.copy(alpha = 0.30f), listeningShape)
-                .clickable(onClick = onOpenListening)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+        Spacer(Modifier.height(14.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.library_listening_time),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                summary?.let {
-                    Text(
-                        text = it.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Icon(
-                    imageVector = FreeMusicIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp).size(18.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            val hasListening = summary != null && !summary.isEmpty
-            Text(
-                text = if (hasListening) formatListening(context, summary!!.totalMs) else "—",
-                style = MaterialTheme.typography.displayMedium,
-                color = colors.onSurface,
+            LibraryInsightCard(
+                icon = FreeMusicIcons.Clock,
+                title = stringResource(R.string.library_listening_time),
+                value = listeningValue,
+                detail = listeningDetail,
+                tint = accent,
+                onClick = onOpenListening,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(14.dp))
-            if (hasListening) {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Text(
-                        text = context.replayCount(summary!!.totalPlays, R.plurals.replay_play_count),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    summary!!.peakHour?.let { hour ->
-                        Text(
-                            text = stringResource(R.string.library_peak_time, formatHour(context, hour)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.replay_empty_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
+            LibraryInsightCard(
+                icon = FreeMusicIcons.Mix,
+                title = stringResource(R.string.library_genre_distribution),
+                value = topGenre?.title ?: "—",
+                detail = genreDetail,
+                tint = Color(0xFFDF83B7),
+                onClick = onOpenGenres,
+                modifier = Modifier.weight(1f),
+            )
         }
+    }
+}
 
-        val genreShape = RoundedCornerShape(28.dp)
+@Composable
+private fun LibraryInsightCard(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    detail: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier = modifier
+            .height(170.dp)
+            .clip(shape)
+            .lightweightLiquidGlass(shape, colors.surfaceContainerHigh.copy(alpha = 0.82f))
+            .background(
+                Brush.linearGradient(
+                    listOf(tint.copy(alpha = 0.22f), Color.Transparent, tint.copy(alpha = 0.07f)),
+                ),
+            )
+            .border(1.dp, tint.copy(alpha = 0.38f), shape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(112.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(tint.copy(alpha = 0.22f), Color.Transparent),
+                    ),
+                ),
+        )
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(genreShape)
-                .lightweightLiquidGlass(genreShape, colors.surfaceContainerHigh)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFFDF83B7).copy(alpha = 0.11f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .border(1.dp, Color(0xFFDF83B7).copy(alpha = 0.28f), genreShape)
-                .clickable(onClick = onOpenGenres)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.library_genre_distribution),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(22.dp),
                 )
+                Spacer(Modifier.weight(1f))
                 Icon(
                     imageVector = FreeMusicIcons.ChevronRight,
                     contentDescription = null,
                     tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
-            val genres = summary?.genres.orEmpty().take(5)
-            val genreTotal = summary?.genres.orEmpty().sumOf { it.ms }
-            if (genres.isNotEmpty() && genreTotal > 0L) {
-                Spacer(Modifier.height(18.dp))
-                genres.forEachIndexed { index, genre ->
-                    val tint = insightColors[index % insightColors.size]
-                    val share = (genre.ms.toDouble() / genreTotal).toFloat().coerceIn(0f, 1f)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = genre.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${(share * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(tint.copy(alpha = 0.18f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(share)
-                                .height(8.dp)
-                                .background(tint, RoundedCornerShape(50)),
-                        )
-                    }
-                    if (index != genres.lastIndex) Spacer(Modifier.height(12.dp))
-                }
-            } else {
-                Spacer(Modifier.height(10.dp))
+            Column {
                 Text(
-                    text = when {
-                        summary == null -> stringResource(R.string.library_insights_loading)
-                        !genresEnabled -> stringResource(R.string.replay_genres_disabled_subtitle)
-                        !canLoadGenres -> stringResource(R.string.library_genres_need_key)
-                        else -> stringResource(R.string.genres_pending)
-                    },
+                    text = value,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -883,6 +896,7 @@ private fun PlaylistShelf(
                 label = stringResource(R.string.new_playlist),
                 subtitle = stringResource(R.string.saved_to_youtube_music),
                 onClick = onNewPlaylist,
+                compact = shelf.items.isEmpty(),
             )
         },
     )
