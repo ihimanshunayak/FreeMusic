@@ -575,6 +575,7 @@ object YtMusicRepository {
      */
     suspend fun syncLikedMusic(
         firstToken: String?,
+        onPage: (List<Song>) -> Unit = {},
         loadNext: suspend (String) -> SongPage? = { moreSongs(it).getOrNull() },
     ) {
         if (firstToken == null) return
@@ -583,6 +584,7 @@ object YtMusicRepository {
         while (next != null && seen.add(next)) {
             val page = loadNext(next) ?: return
             LikeState.seedLiked(page.songs.mapTo(HashSet()) { it.videoId })
+            onPage(page.songs)
             next = page.continuation
         }
     }

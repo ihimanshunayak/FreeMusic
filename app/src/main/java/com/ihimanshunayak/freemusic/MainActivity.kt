@@ -131,6 +131,7 @@ import com.ihimanshunayak.freemusic.data.model.SearchFilter
 import com.ihimanshunayak.freemusic.data.model.SearchResult
 import com.ihimanshunayak.freemusic.data.model.ShelfItem
 import com.ihimanshunayak.freemusic.data.model.Song
+import com.ihimanshunayak.freemusic.data.model.isByArtist
 import com.ihimanshunayak.freemusic.data.model.UiState
 import com.ihimanshunayak.freemusic.data.model.EntityType
 import com.ihimanshunayak.freemusic.data.model.SearchHistoryEntity
@@ -818,6 +819,8 @@ private fun FreeMusicApp(
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
     val artistPlaylistMemberships by viewModel.artistPlaylistMemberships.collectAsStateWithLifecycle()
     val artistPlaylistMembershipsLoading by viewModel.artistPlaylistMembershipsLoading.collectAsStateWithLifecycle()
+    val artistPlaylistExtraSongs by viewModel.artistPlaylistExtraSongs.collectAsStateWithLifecycle()
+    val likedLibrarySongs by viewModel.likedLibrarySongs.collectAsStateWithLifecycle()
 
     // Settings has no tab of its own — it sits on top of whatever tab was
     // selected. A pushed album/artist page (from the player, search, etc.)
@@ -858,13 +861,28 @@ private fun FreeMusicApp(
     } else {
         emptyList()
     }
+    val artistBrowseId = detail?.browseId.orEmpty()
+    val artistName = detail?.title.orEmpty()
+    val artistCandidates = remember(
+        detail?.type, artistSongs, artistBrowseId, artistName, likedLibrarySongs,
+        localPlaylists, artistPlaylistExtraSongs,
+    ) {
+        if (detail?.type != BrowseType.ARTIST) emptyList() else buildList {
+            addAll(artistSongs)
+            addAll(likedLibrarySongs.filter { it.isByArtist(artistBrowseId, artistName) })
+            localPlaylists.forEach { playlist ->
+                addAll(playlist.asSongs().filter { it.isByArtist(artistBrowseId, artistName) })
+            }
+            addAll(artistPlaylistExtraSongs)
+        }.distinctBy { it.videoId }
+    }
     val artistLibrarySongs = remember(
-        artistSongs,
+        artistCandidates,
         likeStatuses,
         artistPlaylistMemberships,
         localPlaylists,
     ) {
-        artistSongs.mapNotNull { song ->
+        artistCandidates.mapNotNull { song ->
             val playlistNames = buildList {
                 addAll(artistPlaylistMemberships[song.videoId].orEmpty())
                 localPlaylists.filter { it.contains(song.videoId) }.forEach { add(it.name) }
@@ -877,13 +895,13 @@ private fun FreeMusicApp(
             }
         }
     }
-    LaunchedEffect(detail?.browseId, artistSongs.map { it.videoId }, playlists, playlistsLoading, signedIn) {
-        if (detail?.type != BrowseType.ARTIST || artistSongs.isEmpty()) {
+    LaunchedEffect(detail?.type, artistBrowseId, artistName, artistSongs.map { it.videoId }, playlists, playlistsLoading, signedIn) {
+        if (detail?.type != BrowseType.ARTIST) {
             viewModel.clearArtistPlaylistMemberships()
         } else if (playlistsLoading) {
             viewModel.clearArtistPlaylistMemberships()
         } else if (signedIn) {
-            viewModel.loadArtistPlaylistMemberships(artistSongs, playlists)
+            viewModel.loadArtistPlaylistMemberships(artistBrowseId, artistName, artistSongs, playlists)
         } else {
             viewModel.clearArtistPlaylistMemberships()
         }

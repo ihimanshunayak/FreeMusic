@@ -42,6 +42,7 @@ import com.ihimanshunayak.freemusic.data.model.SearchFilter
 import com.ihimanshunayak.freemusic.data.model.SearchResult
 import com.ihimanshunayak.freemusic.data.model.ShelfItem
 import com.ihimanshunayak.freemusic.data.model.Song
+import com.ihimanshunayak.freemusic.data.model.isByArtist
 import com.ihimanshunayak.freemusic.data.model.SongMenu
 import com.ihimanshunayak.freemusic.data.model.SubscriptionState
 import com.ihimanshunayak.freemusic.data.model.UiState
@@ -580,6 +581,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
+    private val _likedLibrarySongs = MutableStateFlow<List<Song>>(emptyList())
+    val likedLibrarySongs: StateFlow<List<Song>> = _likedLibrarySongs.asStateFlow()
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
@@ -939,6 +942,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _artistPlaylistMembershipsLoading = MutableStateFlow(false)
     val artistPlaylistMembershipsLoading: StateFlow<Boolean> =
         _artistPlaylistMembershipsLoading.asStateFlow()
+    private val _artistPlaylistExtraSongs = MutableStateFlow<List<Song>>(emptyList())
+    val artistPlaylistExtraSongs: StateFlow<List<Song>> = _artistPlaylistExtraSongs.asStateFlow()
 
     private var artistPlaylistMembershipJob: Job? = null
     private var artistPlaylistMembershipKey: String? = null
@@ -1019,11 +1024,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * runs in the ViewModel scope, and is cancelled when the artist page or
      * account changes.
      */
-    fun loadArtistPlaylistMemberships(songs: List<Song>, playlists: List<UserPlaylist>) {
+    fun loadArtistPlaylistMemberships(
+        artistBrowseId: String,
+        artistName: String,
+        songs: List<Song>,
+        playlists: List<UserPlaylist>,
+    ) {
         val videoIds = songs.mapTo(linkedSetOf()) { it.videoId }
         val scopeKey = buildString {
             append(listenerKey())
             append('|')
+            append(artistBrowseId).append('|').append(artistName).append('|')
             videoIds.sorted().forEach { append(it).append(',') }
         }
         val key = buildString {
@@ -1039,12 +1050,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (scopeChanged) {
             artistMembershipEntries.clear()
             artistMembershipEdits.clear()
+            _artistPlaylistExtraSongs.value = emptyList()
             publishArtistMemberships()
         }
         _artistPlaylistMembershipsLoading.value = false
-        if (videoIds.isEmpty() || playlists.isEmpty() || !_signedIn.value) {
+        if (playlists.isEmpty() || !_signedIn.value) {
             artistMembershipEntries.clear()
             artistMembershipEdits.clear()
+            _artistPlaylistExtraSongs.value = emptyList()
             publishArtistMemberships()
             return
         }
@@ -1061,19 +1074,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     .getOrNull()
                                     .orEmpty()
                                     .asSequence()
-                                    .map { it.videoId }
-                                    .filter(videoIds::contains)
-                                    .distinct()
-                                    .map { videoId -> Triple(videoId, playlist.playlistId, playlist.title) }
+                                    .filter { it.videoId in videoIds || it.isByArtist(artistBrowseId, artistName) }
+                                    .distinctBy { it.videoId }
+                                    .map { song -> Triple(song, playlist.playlistId, playlist.title) }
                                     .toList()
                             }
                         }
                     }.flatMap { it.await() }
                 }
                 if (artistPlaylistMembershipKey == key) {
-                    artistMembershipEntries = found.associate { (videoId, playlistId, title) ->
-                        (videoId to playlistId) to title
+                    artistMembershipEntries = found.associate { (song, playlistId, title) ->
+                        (song.videoId to playlistId) to title
                     }.toMutableMap()
+                    _artistPlaylistExtraSongs.value = found.map { it.first }
+                        .filterNot { it.videoId in videoIds }
+                        .distinctBy { it.videoId }
                     artistMembershipEdits.forEach { (entry, edit) ->
                         if (edit.second) artistMembershipEntries[entry] = edit.first
                         else artistMembershipEntries.remove(entry)
@@ -1097,6 +1112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         artistPlaylistMembershipJob = null
         artistMembershipEntries.clear()
         artistMembershipEdits.clear()
+        _artistPlaylistExtraSongs.value = emptyList()
         publishArtistMemberships()
         _artistPlaylistMembershipsLoading.value = false
     }
@@ -1993,6 +2009,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadLibrary() {
         if (!_signedIn.value) return
         val identity = listenerKey()
+        likedSyncJob?.cancel()
+        _likedLibrarySongs.value = emptyList()
         _library.value = UiState.Loading
         viewModelScope.launch { fetchLibrary(identity) }
     }
@@ -2004,7 +2022,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // the rest of the collection is synced into LikeState here, in
                 // this ViewModel's scope, so it is cancelled with the screen and
                 // a liked track past the first page still reads as liked.
-                page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
+                if (identity == listenerKey()) {
+                    _likedLibrarySongs.value = page.likedSongs
+                    page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
+                }
                 if (page.isEmpty) UiState.Error(text(R.string.library_empty))
                 else UiState.Success(page.copy(likedContinuation = null))
             },
@@ -2015,11 +2036,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Follows Liked Music's continuation chain to exhaustion, seeding each
-     * page's ids into [LikeState] so every liked track reads as liked.
+     * page's ids into [LikeState] so every liked track reads as liked, while
+     * retaining song records for the artist page's personal section.
      *
      * Scoped to [viewModelScope] — a re-fetch of the library cancels and
-     * replaces it, and it dies with the screen. It only ever seeds ids, never
-     * retaining the full songs for pages already behind the tab.
+     * replaces it, and it dies with the screen.
      *
      * [identity] is the listener this token belongs to, checked before every
      * page: [LikeState] is a single shared map, not scoped per account, so a
@@ -2029,9 +2050,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncLikedMusic(identity: String?, token: String) {
         likedSyncJob?.cancel()
         likedSyncJob = viewModelScope.launch {
-            YtMusicRepository.syncLikedMusic(token) { next ->
-                if (identity != listenerKey()) null else YtMusicRepository.moreSongs(next).getOrNull()
-            }
+            YtMusicRepository.syncLikedMusic(
+                firstToken = token,
+                loadNext = { next ->
+                    if (identity != listenerKey()) null else YtMusicRepository.moreSongs(next).getOrNull()
+                },
+                onPage = { songs ->
+                    if (identity == listenerKey()) {
+                        _likedLibrarySongs.value = (_likedLibrarySongs.value + songs).distinctBy { it.videoId }
+                    }
+                },
+            )
         }
     }
 
@@ -2752,11 +2781,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             subscriberCountText = page.subscriberCountText
                             monthlyListenerCount = page.monthlyListenerCount
                             subscription = page.subscription
-                            if (page.songs.isEmpty()) {
-                                UiState.Error(text(R.string.no_tracks_here))
-                            } else {
-                                UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
-                            }
+                            // Personal liked/playlist tracks can still exist
+                            // when the artist page has no public Top Songs.
+                            UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
                         },
                         onFailure = { UiState.Error(it.friendly()) },
                     )
@@ -3326,6 +3353,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         clearArtistPlaylistMemberships()
         _account.value = null
         likedSyncJob?.cancel()
+        _likedLibrarySongs.value = emptyList()
         LikeState.clear()
         _playlistsLoading.value = false
         _playlists.value = emptyList()
@@ -3337,6 +3365,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (restoreCached) listenerCache[listenerKey()]?.let { cached ->
             _account.value = cached.account
             _library.value = cached.library
+            _likedLibrarySongs.value = (cached.library as? UiState.Success)?.data?.likedSongs.orEmpty()
             _history.value = cached.history
             _playlists.value = cached.playlists
             _playlistOwned.value = cached.owned

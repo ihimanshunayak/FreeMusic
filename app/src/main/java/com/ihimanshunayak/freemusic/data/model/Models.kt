@@ -300,6 +300,11 @@ data class BrowseItem(
     val type: BrowseType,
 )
 
+/** Match tracks outside an artist page without confusing artists with the same display name. */
+fun Song.isByArtist(browseId: String, name: String): Boolean =
+    artistId?.let { it == browseId }
+        ?: (name.isNotBlank() && artist.trim().equals(name.trim(), ignoreCase = true))
+
 /** Search rows are heterogeneous once filters other than "Songs" are used. */
 sealed interface SearchResult {
     /** The promoted card returned only at the head of an unfiltered search. */

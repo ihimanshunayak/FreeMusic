@@ -484,30 +484,32 @@ fun DetailScreen(
                     // it pages sideways four at a time and stops at twenty.
                     item {
                         val top = state.data.take(MAX_ARTIST_SONGS)
-                        SectionHeading(stringResource(R.string.top_songs), palette)
-                        BoxWithConstraints {
-                            val columnWidth = trackColumnWidth(maxWidth)
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
-                                    Column(Modifier.width(columnWidth)) {
-                                        column.forEach { song ->
-                                            CompactSongRow(
-                                                song = song,
-                                                palette = palette,
-                                                onClick = { onSongClick(top, top.indexOf(song)) },
-                                                onLongPress = { onSongLongPress(song) },
-                                                downloadedTint = downloadedTint,
-                                            )
+                        if (top.isNotEmpty()) {
+                            SectionHeading(stringResource(R.string.top_songs), palette)
+                            BoxWithConstraints {
+                                val columnWidth = trackColumnWidth(maxWidth)
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                        Column(Modifier.width(columnWidth)) {
+                                            column.forEach { song ->
+                                                CompactSongRow(
+                                                    song = song,
+                                                    palette = palette,
+                                                    onClick = { onSongClick(top, top.indexOf(song)) },
+                                                    onLongPress = { onSongLongPress(song) },
+                                                    downloadedTint = downloadedTint,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                         if (artistLibrarySongs.isNotEmpty() || artistLibraryMembershipsLoading) {
-                            Spacer(Modifier.height(20.dp))
+                            if (top.isNotEmpty()) Spacer(Modifier.height(20.dp))
                             SectionHeading(stringResource(R.string.artist_library_section), palette)
                             if (artistLibraryMembershipsLoading) {
                                 Text(
@@ -518,6 +520,8 @@ fun DetailScreen(
                                 )
                             }
                             val likedLabel = stringResource(R.string.artist_library_liked)
+                            val libraryQueue = (state.data + artistLibrarySongs.map { it.song })
+                                .distinctBy { it.videoId }
                             artistLibrarySongs.forEach { entry ->
                                 val status = (if (entry.liked) listOf(likedLabel) else emptyList())
                                     .plus(entry.playlistNames)
@@ -526,14 +530,16 @@ fun DetailScreen(
                                     song = entry.song,
                                     palette = palette,
                                     onClick = {
-                                        val index = state.data.indexOfFirst { it.videoId == entry.song.videoId }
-                                        if (index >= 0) onSongClick(state.data, index)
+                                        val index = libraryQueue.indexOfFirst { it.videoId == entry.song.videoId }
+                                        if (index >= 0) onSongClick(libraryQueue, index)
                                     },
                                     onLongPress = { onSongLongPress(entry.song) },
                                     downloadedTint = downloadedTint,
                                     membershipLabel = status,
                                 )
                             }
+                        } else if (top.isEmpty()) {
+                            MessageState(stringResource(R.string.no_tracks_here))
                         }
                     }
                 } else {
