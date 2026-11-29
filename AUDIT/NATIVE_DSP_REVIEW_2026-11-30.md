@@ -53,6 +53,22 @@ Both trackers obtain an `OrtSession` from `session()`, then invoke `session.run(
 
 **Recommended correction:** Make session use and close mutually exclusive (e.g. hold the same lock across `session.run()` and close, or use an explicit in-flight reference count/serialized executor lifecycle). Also make `TrackAnalyzer.release()` stop accepting work and wait for the active worker to finish before closing model sessions, with a bounded timeout and cancellation path. Add a concurrency regression test that races inference against release.
 
+
+### FMA-ANALYSIS-003 — Service shutdown does not cancel an active audio decode
+
+**Severity:** Medium (resource/lifecycle; teardown can leave expensive background work running)  
+**Files:** `TrackAnalyzer.kt`, `AudioDecoder.kt`
+
+`TrackAnalyzer.release()` calls `executor.shutdownNow()`, which interrupts the executor's active worker. However, the active decode loop in `AudioDecoder.decodeRaw()` only checks its supplied `abort()` callback at the top of each iteration. The analyzer supplies `{ stopped }`, and `stopped` only reflects whether Listen Together is currently active; it does not inspect `Thread.currentThread().isInterrupted` or another shutdown/cancellation flag.
+
+Consequently, if the service is released while a whole-track or region decode is in progress and the user is not in a party, the worker can continue polling MediaCodec and accumulating PCM after the executor has been shut down. The subsequent model stage can also be reached unless another state check happens to abort it. This is directly supported by the source control flow; the duration and user-visible impact depend on the media and device.
+
+**Impact:** Unneeded CPU, memory and decoder-resource use can continue after playback-service teardown. It also increases exposure to the separately recorded ONNX session close/run race if the worker proceeds into inference after teardown.
+
+**Recommended correction:** Give the analyzer an explicit lifecycle cancellation signal (or combine the party check with thread interruption) and check it in the decode loop and between analysis stages. In `release()`, stop accepting requests, signal cancellation, await worker termination with a bounded timeout, and only then close the ONNX sessions. Add a test that releases the analyzer during a deliberately blocked/long decode and verifies prompt exit and resource cleanup.
+
+This is a confirmed cancellation-path defect by source inspection; no device-level resource leak or crash was reproduced.
+
 ## Other observations
 
 1. The JNI bridges are comparatively thin: they copy Java arrays into native vectors, call the relevant DSP routine, and copy results back. No native pointer is retained beyond the JNI call in the reviewed paths.
@@ -77,7 +93,7 @@ Both trackers obtain an `OrtSession` from `session()`, then invoke `session.run(
 
 ## Progress
 
-**Audit progress: 67% completed (working estimate by reviewed areas, not file count).**  
-**Remaining: 33%.**
+**Audit progress: 70% completed (working estimate by reviewed areas, not file count).**  
+**Remaining: 30%.**
 
 The audit remains incomplete. No production source code was modified in this review.
