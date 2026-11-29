@@ -192,4 +192,19 @@ This review was performed by reading repository files and GitHub metadata. No lo
 8. Run Go tests including `go test -race ./...`, static analysis, clean Gradle builds and available device tests when a reproducible build environment is available.
 9. Update this report with file-level findings and a final residual-risk statement.
 
+
+
+### AUD-008 — Listen Together bearer token is stored in ordinary SharedPreferences
+
+**Severity:** Medium  
+**Status:** Confirmed from source.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/data/listentogether/ListenTogether.kt`, `init()` and membership persistence.
+
+The feature initializes its preferences with `context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)`, where `PREFS` is `freemusic_listen_together`. The same store persists `KEY_TOKEN` (`party_token`) after create/join. This is not the EncryptedSharedPreferences store used by `AuthStore`. The backup exclusion XML files reviewed exclude `freemusic_auth*` and `freemusic_sources*`, but do not exclude `freemusic_listen_together`.
+
+**Impact:** The party bearer token is held in plaintext within app-private preferences and is not covered by the existing explicit backup exclusions. A party token grants member-level party access until invalidated/expired. This is a narrower credential than the Google session cookie, but it should still be protected.
+
+**Recommended fix:** Store party membership credentials in the existing encrypted preference facility (or a dedicated encrypted store). Also exclude the preference file from both cloud backup and device transfer. Review whether the party code needs persistence at all, and rotate/invalidate the token on sign-out/account change where appropriate.
+
 **Audit progress:** Partial. Do not treat this document as a completed audit or production security sign-off.
