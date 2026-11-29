@@ -246,4 +246,4 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 
 **Recommended fix:** Maintain an explicit third-party license/NOTICE inventory, include the applicable AGPLv3 text, identify modified Orchard-derived files and upstream copyright, and have the release distribution process reviewed for GPL/AGPL source and notice obligations. This finding is a compliance review item, not a conclusion that the current distribution is unlawful.
 
-**Audit progress at this commit:** 28% completed (working estimate based on reviewed areas, not file count). Remaining 72%. Do not treat this document as a completed audit or production security sign-off.
+**Audit progress at this commit:** 32% completed (working estimate based on reviewed areas, not file count). Remaining 68%. Do not treat this document as a completed audit or production security sign-off.
