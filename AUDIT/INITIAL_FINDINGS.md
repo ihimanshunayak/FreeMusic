@@ -26,6 +26,7 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-008 | Medium | Confirmed from source | Android credential storage | Listen Together party bearer token is stored in ordinary SharedPreferences and its file is not in the reviewed backup exclusions. |
 | AUD-009 | Medium | Confirmed from manifest | Android App Links | Public invite deep-link intent filter is hard-coded to `freemusic.example.com`, a reserved example domain; production invite links will not match unless that is deliberately the real configured domain (which cannot be a normal production domain). |
 | AUD-010 | Medium | License compliance review required | Native DSP licensing | Native analyzer files identify AGPL-3.0-or-later origin while repository root LICENSE is GPL-3.0; combined distribution obligations and corresponding license notices need explicit reconciliation. |
+| AUD-011 | Medium | Parser hardening absent; exploitability platform-dependent | WebDAV XML parsing | PROPFIND XML is parsed with a default `DocumentBuilderFactory` and no explicit XXE/external-entity hardening or response-size cap. |
 
 ## Detailed findings
 
@@ -246,4 +247,23 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 
 **Recommended fix:** Maintain an explicit third-party license/NOTICE inventory, include the applicable AGPLv3 text, identify modified Orchard-derived files and upstream copyright, and have the release distribution process reviewed for GPL/AGPL source and notice obligations. This finding is a compliance review item, not a conclusion that the current distribution is unlawful.
 
-**Audit progress at this commit:** 32% completed (working estimate based on reviewed areas, not file count). Remaining 68%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-011 — WebDAV XML parser lacks explicit XXE hardening and response-size limits
+
+**Severity:** Medium  
+**Status:** Confirmed hardening gap in source; exploitability depends on the Android XML parser implementation and runtime configuration.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/data/webdav/WebDavClient.kt`, `propfind` and `parseMultistatus`.
+
+**Observed behavior:**
+- A WebDAV server's PROPFIND response is read using `response.body?.string()`, with no explicit maximum response size.
+- `parseMultistatus` creates a default `DocumentBuilderFactory` and enables namespace awareness only.
+- The code does not explicitly disable DOCTYPE declarations, external general/parameter entities, external DTD loading, XInclude, or external schema access.
+
+**Impact:** A malicious or compromised WebDAV endpoint could potentially exploit external-entity resolution to make the app attempt local-file or network resource access, depending on the XML parser's platform defaults. A very large multistatus response can also cause avoidable memory pressure before parsing. This is a hardening finding; I have not demonstrated a working XXE exploit on an Android device.
+
+**Recommended fix:** Configure secure XML parser features explicitly (fail closed if critical protections cannot be applied), disable external entity and DTD resolution, install an entity resolver that rejects external resources, and enforce a bounded response body before parsing. Add tests containing a DOCTYPE/external entity and oversized XML input; verify they are rejected without resolving external resources.
+
+
+**Audit progress at this commit:** 36% completed (working estimate based on reviewed areas, not file count). Remaining 64%. Do not treat this document as a completed audit or production security sign-off.
