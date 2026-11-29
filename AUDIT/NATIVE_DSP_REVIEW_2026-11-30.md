@@ -107,7 +107,11 @@ These are source-level observations, not proof of audible correctness. The follo
 
 ## Progress
 
-**Audit progress: 72% completed (working estimate by reviewed areas, not file count).**  
-**Remaining: 28%.**
+**Audit progress re-baselined: 12% completed (conservative repository-scope estimate).**  
+**Remaining: 88%.**
 
 The audit remains incomplete. No production source code was modified in this review.
+
+## Audit coverage re-baseline (2026-11-30)
+
+A recursive Git tree inventory of the `main` branch returned **546 tracked files** (tree response not truncated): 490 under `app/`, 22 under `backend/`, 9 under `native/`, with the remainder in build configuration, CI, documentation, assets, and audit records. The previous 60%/72% figures overstated repository-wide coverage because they reflected progress within selected review areas, not the full repository. They are superseded by a conservative **12% completed / 88% pending** working estimate until a file-by-file module ledger is populated. This is not a percentage of files mechanically read; it is a scope-coverage estimate. The existing findings remain source-level findings and are not runtime-verified.
