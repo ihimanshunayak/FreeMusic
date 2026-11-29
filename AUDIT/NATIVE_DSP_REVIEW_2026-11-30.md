@@ -40,6 +40,19 @@ Java/Kotlin string hashes are not unique. For example, `"Aa"` and `"BB"` have th
 
 This is a confirmed code-level defect; no evidence was found that a real user's stored records have collided.
 
+
+
+### FMA-ANALYSIS-002 — ONNX session can be closed while inference is running
+
+**Severity:** Medium (analysis reliability / lifecycle race)  
+**Files:** `BeatTracker.kt`, `VocalTracker.kt`, `TrackAnalyzer.kt`
+
+Both trackers obtain an `OrtSession` from `session()`, then invoke `session.run(...)` outside the tracker lock. Their `release()` methods acquire the lock and close the same session, but inference does not hold that lock. `TrackAnalyzer.release()` calls `shutdownNow()` and immediately calls both tracker release methods; it does not wait for an in-flight decode or inference task to finish. Therefore a service teardown can close an ONNX session after a worker has obtained it but while `run()` is still using it.
+
+**Impact:** In-flight analysis can fail during teardown; depending on ONNX Runtime's close/run concurrency guarantees and native implementation, this may surface as a failed inference or a native lifecycle fault. No runtime crash was demonstrated in this source review.
+
+**Recommended correction:** Make session use and close mutually exclusive (e.g. hold the same lock across `session.run()` and close, or use an explicit in-flight reference count/serialized executor lifecycle). Also make `TrackAnalyzer.release()` stop accepting work and wait for the active worker to finish before closing model sessions, with a bounded timeout and cancellation path. Add a concurrency regression test that races inference against release.
+
 ## Other observations
 
 1. The JNI bridges are comparatively thin: they copy Java arrays into native vectors, call the relevant DSP routine, and copy results back. No native pointer is retained beyond the JNI call in the reviewed paths.
