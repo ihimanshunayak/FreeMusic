@@ -23,6 +23,7 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-005 | Medium | Potential race | Backend / WebSocket lifecycle | A member can be removed after token authentication but before the upgraded socket is attached and marked connected. Needs a deterministic concurrency test. |
 | AUD-006 | Low | Confirmed input-handling weakness | Backend / track metadata | Track metadata is truncated by byte count, which can split a multi-byte UTF-8 character. |
 | AUD-007 | Medium | Verification pending | Android CI | Latest main-branch Android CI run failed; job logs were not retrievable through the available GitHub endpoint, so the root cause is unknown. |
+| AUD-008 | Medium | Confirmed from source | Android credential storage | Listen Together party bearer token is stored in ordinary SharedPreferences and its file is not in the reviewed backup exclusions. |
 
 ## Detailed findings
 
