@@ -30,6 +30,8 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-012 | Medium | Confirmed missing response validation | Download integrity | YouTube range-download accepts any 2xx response rather than requiring a valid 206/Content-Range; a server ignoring Range can cause repeated leading bytes to be written into a file of plausible total length. |
 | AUD-013 | Medium | Confirmed missing execution budget | Third-party JS modules | QuickJS modules have a stack-size cap but no visible execution deadline/instruction budget; a non-terminating module can occupy each engine slot and stall that module's work. |
 | AUD-014 | Medium | Confirmed from CI workflow | Android CI / test coverage | Android workflow builds APK variants but never invokes unit-test or instrumentation-test Gradle tasks, despite a substantial test suite in the repository. |
+| AUD-015 | Medium | Confirmed protocol/configuration behavior | WebDAV credential transport | WebDAV accepts plain HTTP URLs while sending Basic Authentication; credentials are only Base64-encoded and can be recovered by anyone observing the network. |
+| AUD-016 | Medium | Confirmed fallback behavior; device-dependent exposure | Credential storage | When Android Keystore/EncryptedSharedPreferences is unavailable, credential storage silently falls back to ordinary SharedPreferences, including Google session cookies and service passwords. |
 
 ## Detailed findings
 
@@ -317,4 +319,38 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 **Recommended fix:** Add a CI test job that runs the appropriate unit-test variant(s), publishes JUnit XML test results even on failure, and runs instrumentation tests on an emulator where practical. Keep release packaging as a separate gate and make the required test job a dependency of release artifact creation.
 
 
-**Audit progress at this commit:** 44% completed (working estimate based on reviewed areas, not file count). Remaining 56%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-015 — WebDAV permits Basic Authentication over unencrypted HTTP
+
+**Severity:** Medium  
+**Status:** Confirmed from source.
+
+**Relevant files:**
+- `app/src/main/java/com/ihimanshunayak/freemusic/data/webdav/WebDavConfig.kt`, `normalizeUrl` and `isConfigured`
+- `app/src/main/java/com/ihimanshunayak/freemusic/data/webdav/WebDavClient.kt`, `propfindRequest`, `putFile`, and related authenticated requests
+- `app/src/main/java/com/ihimanshunayak/freemusic/data/Http.kt`, WebDAV Authorization interceptor
+
+**Observed behavior:** WebDAV configuration accepts both `http://` and `https://`. The client constructs an HTTP Basic Authorization value from `username:password` and attaches it to requests for the configured host. Basic Authentication is Base64 encoding, not encryption.
+
+**Impact:** When a user configures an HTTP WebDAV endpoint, the username/password can be recovered by anyone able to observe or intercept that network traffic. This can expose the remote music library and any other data protected by the same credentials. This is especially risky on public or shared Wi-Fi; a private trusted LAN reduces but does not eliminate the risk.
+
+**Recommended fix:** Default to HTTPS and require it for non-local destinations. If HTTP is intentionally supported for trusted local servers, show a clear insecure-connection warning and require explicit acknowledgement. Do not silently downgrade an HTTPS configuration after redirects; verify redirect handling and ensure credentials are never forwarded to a different host.
+
+### AUD-016 — Credential encryption can silently degrade to plaintext preferences
+
+**Severity:** Medium  
+**Status:** Confirmed fallback behavior; actual exposure depends on device Keystore availability.
+
+**Relevant files:**
+- `app/src/main/java/com/ihimanshunayak/freemusic/auth/EncryptedPrefs.kt`
+- `app/src/main/java/com/ihimanshunayak/freemusic/auth/AuthStore.kt`
+
+**Observed behavior:** If creating EncryptedSharedPreferences fails for a reason other than the specifically detected stale-keyset case, `EncryptedPrefs.resolve` logs a warning and returns ordinary `SharedPreferences`. If recreating an encrypted store after a stale keyset also fails, it again returns ordinary preferences. `AuthStore` uses this store for Google session cookies, Discord bearer tokens, WebDAV passwords, and SMB passwords.
+
+**Impact:** On affected devices, sensitive credentials may be persisted without encryption at rest. The fallback preserves app availability, but it changes the security guarantee while the application continues to behave as though it has a secure credential store. The code does log a warning; it does not expose a user-facing warning or a policy that prevents storing high-value credentials in plaintext.
+
+**Recommended fix:** Make the storage security state explicit (encrypted, degraded, or unavailable). For high-value credentials, prefer refusing persistence or requiring explicit user acknowledgement over silent plaintext storage. If compatibility requires the fallback, clearly disclose the reduced protection, avoid logging sensitive exception details, and add tests for both fallback branches and migration recovery.
+
+
+**Audit progress at this commit:** 48% completed (working estimate based on reviewed areas, not file count). Remaining 52%. Do not treat this document as a completed audit or production security sign-off.
