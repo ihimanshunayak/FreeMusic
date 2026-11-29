@@ -80,6 +80,20 @@ This is a confirmed cancellation-path defect by source inspection; no device-lev
 7. `AudioDecoder` reads decoded output as signed 16-bit PCM. The reviewed code does not branch on `MediaFormat.KEY_PCM_ENCODING` after output-format changes. Verify this against the supported Android decoder/device matrix; if any supported decoder emits PCM float or another encoding, the current short-buffer interpretation would decode samples incorrectly. This is a verification risk, not yet a confirmed defect.
 8. Test-tree inspection found broad application and audio-pipeline unit tests, but no dedicated `playback/smart` test package for `AnalysisStore`, `AudioDecoder`, `TrackAnalyzer`, `BeatTracker`, or the native spectrogram wrappers in the inspected paths. Add focused tests for persistence identity, decoder output formats, cancellation, and DSP boundary conditions.
 
+
+## Additional review: crossfade execution and transition planning
+
+Reviewed `CrossfadeController.kt` transition arming, standby preparation, role handoff, queue append reconciliation, fade progression, interruption/bail, finish/retire paths, plus `TransitionPlanner.kt` standard fallback, smart mix anchors, incoming cue selection, adaptive overlap, tempo matching, and aligned transition-start calculations.
+
+**No additional confirmed defect was added from this pass.** In particular, the inspected code:
+- keeps the standby muted while arming and bails if it cannot become ready before the arm deadline;
+- reconciles pure queue appends before the role swap;
+- truncates the outgoing player's remaining queue after handoff to avoid it independently advancing into the incoming song;
+- resets the incoming player's playback rate and both player volumes when the transition finishes;
+- bounds the planned overlap and uses explicit fallback when usable analysis is absent.
+
+These are source-level observations, not proof of audible correctness. The following still need automated or device validation: delayed/failed buffering, rapid seeks and queue edits around handoff, short incoming tracks, repeat/shuffle changes, audio-focus loss, and player errors on either side of the role swap.
+
 ## Required verification still outstanding
 
 - Fix FMA-ANALYSIS-001 with SHA-256 naming plus stored-ID verification and a regression test.
@@ -93,7 +107,7 @@ This is a confirmed cancellation-path defect by source inspection; no device-lev
 
 ## Progress
 
-**Audit progress: 70% completed (working estimate by reviewed areas, not file count).**  
-**Remaining: 30%.**
+**Audit progress: 72% completed (working estimate by reviewed areas, not file count).**  
+**Remaining: 28%.**
 
 The audit remains incomplete. No production source code was modified in this review.
