@@ -1,31 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Free Music in-app / wordmark logo, mirroring assets/Logo.svg.
-     The 730x484 viewBox is the source 1024x1024 box scaled by 0.7129 about
-     its centre, which lands the mark on the 730x484 canvas. -->
+<!-- Monochrome version of the liquid-glass app mark for small, tintable surfaces. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="28dp"
-    android:height="18dp"
-    android:viewportWidth="730"
-    android:viewportHeight="484">
-    <group
-        android:scaleX="0.7129"
-        android:scaleY="0.7129"
-        android:translateX="0"
-        android:translateY="-123.2">
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M404,296 L742,246 L742,342 L404,392 Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M426,296 a22,22 0 0 1 22,22 v408 a22,22 0 0 1 -22,22 a22,22 0 0 1 -22,-22 v-408 a22,22 0 0 1 22,-22 Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M720,246 a22,22 0 0 1 22,22 v408 a22,22 0 0 1 -22,22 a22,22 0 0 1 -22,-22 v-408 a22,22 0 0 1 22,-22 Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M449.4,715.5 A118,86 -16 1 1 222.6,780.5 A118,86 -16 1 1 449.4,715.5 Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M743.4,665.5 A118,86 -16 1 1 516.6,730.5 A118,86 -16 1 1 743.4,665.5 Z" />
-    </group>
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M396,314 H628 C678,314 718,354 718,404 V636 C718,686 678,726 628,726 H396 C346,726 306,686 306,636 V404 C306,354 346,314 396,314 Z M534,400 C534,387 545,376 558,376 C571,376 582,387 582,400 V614 C582,667 539,710 486,710 C433,710 390,667 390,614 C390,561 433,518 486,518 C503,518 519,522 534,530 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="52"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M376,190 H292 C246,190 212,224 212,270 V365 M648,190 H732 C778,190 812,224 812,270 V365 M212,659 V754 C212,800 246,834 292,834 H376 M812,659 V754 C812,800 778,834 732,834 H648" />
 </vector>

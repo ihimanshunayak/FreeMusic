@@ -1345,7 +1345,7 @@
     <string name="profile_badge_streak_desc">Listen 7 days in a row</string>
     <string name="profile_badge_earned">Earned</string>
     <string name="profile_badge_locked">Locked</string>
-    <string name="artist_library_section">In your library</string>
+    <string name="artist_library_section">From your library</string>
     <string name="artist_library_checking">Checking your playlists&#8230;</string>
     <string name="artist_library_liked">Liked</string>
 </resources>

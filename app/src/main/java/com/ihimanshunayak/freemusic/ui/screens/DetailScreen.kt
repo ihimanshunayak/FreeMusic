@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,6 +95,7 @@ import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import com.ihimanshunayak.freemusic.data.canvas.CanvasArtwork
 import com.ihimanshunayak.freemusic.data.canvas.CanvasRepository
+import com.ihimanshunayak.freemusic.data.engagement.EngagementRepository
 import com.ihimanshunayak.freemusic.data.model.BrowseType
 import com.ihimanshunayak.freemusic.data.model.DetailPage
 import com.ihimanshunayak.freemusic.data.model.CARD_ART_PX
@@ -132,10 +134,27 @@ import com.ihimanshunayak.freemusic.ui.components.optimizedHazeEffect
 import com.ihimanshunayak.freemusic.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
+private val publishedCountRequests = Semaphore(2)
+
+/** Browse rows sometimes omit a tally; fetch this upload's published views only for visible rows. */
+@Composable
+private fun rememberPublishedCount(song: Song): String? {
+    val count by produceState<String?>(song.globalPlayCount, song.videoId, song.globalPlayCount) {
+        value = song.globalPlayCount
+        if (value == null && song.localUri == null && song.videoId.length == 11) {
+            value = publishedCountRequests.withPermit {
+                EngagementRepository.engagement(song.videoId)?.viewCount
+            }
+        }
+    }
+    return count
+}
 
 /** An artist song that the listener has liked or playlisted. */
 data class ArtistLibrarySong(
@@ -508,37 +527,7 @@ fun DetailScreen(
                                 }
                             }
                         }
-                        if (artistLibrarySongs.isNotEmpty() || artistLibraryMembershipsLoading) {
-                            if (top.isNotEmpty()) Spacer(Modifier.height(20.dp))
-                            SectionHeading(stringResource(R.string.artist_library_section), palette)
-                            if (artistLibraryMembershipsLoading) {
-                                Text(
-                                    text = stringResource(R.string.artist_library_checking),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.onBackgroundVariant,
-                                    modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
-                                )
-                            }
-                            val likedLabel = stringResource(R.string.artist_library_liked)
-                            val libraryQueue = (state.data + artistLibrarySongs.map { it.song })
-                                .distinctBy { it.videoId }
-                            artistLibrarySongs.forEach { entry ->
-                                val status = (if (entry.liked) listOf(likedLabel) else emptyList())
-                                    .plus(entry.playlistNames)
-                                    .joinToString(" · ")
-                                CompactSongRow(
-                                    song = entry.song,
-                                    palette = palette,
-                                    onClick = {
-                                        val index = libraryQueue.indexOfFirst { it.videoId == entry.song.videoId }
-                                        if (index >= 0) onSongClick(libraryQueue, index)
-                                    },
-                                    onLongPress = { onSongLongPress(entry.song) },
-                                    downloadedTint = downloadedTint,
-                                    membershipLabel = status,
-                                )
-                            }
-                        } else if (top.isEmpty()) {
+                        if (top.isEmpty() && artistLibrarySongs.isEmpty() && !artistLibraryMembershipsLoading) {
                             MessageState(stringResource(R.string.no_tracks_here))
                         }
                     }
@@ -557,12 +546,16 @@ fun DetailScreen(
                         key = { _, entry -> "${entry.index}_${entry.value.videoId}" },
                     ) { position, entry ->
                         val song = entry.value
+                        val publishedCount = rememberPublishedCount(song)
                         val isCurrent = song.isSameTrackAs(currentSong)
                         SongRow(
                             song = if (numbered) {
-                                song
+                                song.copy(globalPlayCount = publishedCount)
                             } else {
-                                song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
+                                song.copy(
+                                    thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl,
+                                    globalPlayCount = publishedCount,
+                                )
                             },
                             onClick = {
                                 onSongClick(queue, position)
@@ -578,12 +571,49 @@ fun DetailScreen(
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
+                            showPublishedCount = true,
                         )
                         if (position < matches.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
                                 thickness = 0.5.dp,
                                 color = palette.divider,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Personal tracks do not depend on the artist's Top songs request.
+            // Likes and playlists can still be shown if that request fails.
+            if (isArtist && (artistLibrarySongs.isNotEmpty() || artistLibraryMembershipsLoading)) {
+                item(key = "artist-library") {
+                    Column(Modifier.padding(top = 20.dp)) {
+                        SectionHeading(stringResource(R.string.artist_library_section), palette)
+                        if (artistLibraryMembershipsLoading) {
+                            Text(
+                                text = stringResource(R.string.artist_library_checking),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onBackgroundVariant,
+                                modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+                            )
+                        }
+                        val likedLabel = stringResource(R.string.artist_library_liked)
+                        val libraryQueue = artistLibrarySongs.map { it.song }.distinctBy { it.videoId }
+                        artistLibrarySongs.forEach { entry ->
+                            val status = (if (entry.liked) listOf(likedLabel) else emptyList())
+                                .plus(entry.playlistNames)
+                                .joinToString(" · ")
+                            CompactSongRow(
+                                song = entry.song,
+                                palette = palette,
+                                onClick = {
+                                    val index = libraryQueue.indexOfFirst { it.videoId == entry.song.videoId }
+                                    if (index >= 0) onSongClick(libraryQueue, index)
+                                },
+                                onLongPress = { onSongLongPress(entry.song) },
+                                downloadedTint = downloadedTint,
+                                membershipLabel = status,
                             )
                         }
                     }
@@ -1480,6 +1510,7 @@ private fun CompactSongRow(
     downloadedTint: Color? = null,
     membershipLabel: String? = null,
 ) {
+    val publishedCount = rememberPublishedCount(song)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1504,20 +1535,19 @@ private fun CompactSongRow(
                 color = palette.onBackground,
             )
             Text(
-                text = listOfNotNull(
-                    song.artist.takeIf { it.isNotBlank() },
-                    // The catalogue tally, in YouTube Music's own place: the
-                    // artist, then how many times the track has been played.
-                    // An artist's "Top songs" states it as its own column —
-                    // "104M plays" — so the row shows it the way a search row
-                    // does rather than leaving the number on the page.
-                    song.globalPlayCount?.takeIf { it.isNotBlank() },
-                ).joinToString(" · "),
+                text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.onBackgroundVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            publishedCount?.takeIf(String::isNotBlank)?.let { count ->
+                Text(
+                    text = count,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.onBackgroundVariant,
+                )
+            }
             if (membershipLabel != null) {
                 Text(
                     text = membershipLabel,
@@ -1564,6 +1594,7 @@ private fun SuggestedSongRow(
     onAdd: () -> Unit,
     downloadedTint: Color? = null,
 ) {
+    val publishedCount = rememberPublishedCount(song)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1589,17 +1620,19 @@ private fun SuggestedSongRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = listOfNotNull(
-                    song.artist.takeIf { it.isNotBlank() },
-                    // Same place the count takes on a search row, so the
-                    // figure reads the same wherever the track is listed.
-                    song.globalPlayCount?.takeIf { it.isNotBlank() },
-                ).joinToString(" · "),
+                text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.onBackgroundVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            publishedCount?.takeIf(String::isNotBlank)?.let { count ->
+                Text(
+                    text = count,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.onBackgroundVariant,
+                )
+            }
         }
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)

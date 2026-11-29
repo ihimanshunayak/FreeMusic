@@ -333,6 +333,8 @@ fun SongRow(
     activeTint: Color = MaterialTheme.colorScheme.primary,
     /** True while a Downloads row belongs to the current multi-selection. */
     selected: Boolean = false,
+    /** Keep the published tally visible when a detail page has long artist credits. */
+    showPublishedCount: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val swipeStateHolder = remember { mutableStateOf<SwipeToDismissBoxState?>(null) }
@@ -370,6 +372,7 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             selected = selected,
+            showPublishedCount = showPublishedCount,
         )
         return
     }
@@ -416,6 +419,7 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             selected = selected,
+            showPublishedCount = showPublishedCount,
         )
     }
 }
@@ -482,6 +486,7 @@ private fun SongRowContent(
     isPlaying: Boolean = false,
     activeTint: Color = MaterialTheme.colorScheme.primary,
     selected: Boolean = false,
+    showPublishedCount: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) activeTint else MaterialTheme.colorScheme.onBackground,
@@ -543,7 +548,7 @@ private fun SongRowContent(
                     // The catalogue's play tally, in YouTube Music's own place:
                     // the artist's name, then how many times the track has
                     // been played — "Taylor Swift · 254M plays".
-                    song.globalPlayCount?.takeIf { it.isNotBlank() },
+                    song.globalPlayCount?.takeIf { it.isNotBlank() && !showPublishedCount },
                     song.downloadFormat,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
@@ -551,6 +556,15 @@ private fun SongRowContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (showPublishedCount) {
+                song.globalPlayCount?.takeIf(String::isNotBlank)?.let { count ->
+                    Text(
+                        text = count,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = subtitleColor,
+                    )
+                }
+            }
         }
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)

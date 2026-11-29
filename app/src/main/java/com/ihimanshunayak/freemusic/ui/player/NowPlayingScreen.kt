@@ -608,6 +608,7 @@ fun NowPlayingScreen(
      * the sheet is the caller's business.
      */
     onListenTogether: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     lyrics: List<LyricLine>?,
     lyricsSource: LyricsSource?,
     lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
@@ -1472,6 +1473,7 @@ fun NowPlayingScreen(
                 hazeState = playerHaze,
                 accountName = accountName,
                 onDismiss = { showAudioOutput = false },
+                onOpenEqualizer = onOpenEqualizer,
                 onOpenPipeline = { showAudioPipeline = true },
             )
         }

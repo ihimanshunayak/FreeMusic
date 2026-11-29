@@ -314,7 +314,7 @@ private fun TonePad(
 ) {
     val haptics = rememberHaptics()
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val puckColor = MaterialTheme.colorScheme.background
+    val puckColor = MaterialTheme.colorScheme.onSurface
     val shadowColor = Color.Black.copy(alpha = 0.16f)
     val steps = EqLayout.TONE_STEPS
 
@@ -583,7 +583,7 @@ private fun BandFader(
     val haptics = rememberHaptics()
     val trackColor = MaterialTheme.colorScheme.outline
     val fillColor = MaterialTheme.colorScheme.primary
-    val knobColor = MaterialTheme.colorScheme.background
+    val knobColor = MaterialTheme.colorScheme.onSurface
     val range = EqLayout.MANUAL_RANGE_DB
     // See [TonePad]: the gesture block outlives the composition that made it.
     val latest by rememberUpdatedState(value)
@@ -714,7 +714,7 @@ private fun BalanceControl(
     val haptics = rememberHaptics()
     val trackColor = MaterialTheme.colorScheme.outline
     val fillColor = MaterialTheme.colorScheme.primary
-    val knobColor = MaterialTheme.colorScheme.background
+    val knobColor = MaterialTheme.colorScheme.onSurface
     // See [TonePad]: the gesture block outlives the composition that made it.
     val latest by rememberUpdatedState(balance)
 

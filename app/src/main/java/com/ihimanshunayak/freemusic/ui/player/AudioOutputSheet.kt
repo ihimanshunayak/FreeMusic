@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
@@ -85,6 +86,7 @@ internal fun AudioOutputSheet(
     hazeState: HazeState,
     accountName: String?,
     onDismiss: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenPipeline: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,6 +123,14 @@ internal fun AudioOutputSheet(
         VolumeRow(manager, routeKey = outputs)
 
         Spacer(Modifier.height(6.dp))
+        AudioActionRow(
+            icon = Icons.Rounded.Tune,
+            title = stringResource(R.string.equalizer),
+            subtitle = stringResource(R.string.equalizer_subtitle),
+            onClick = onOpenEqualizer,
+        )
+
+        Spacer(Modifier.height(6.dp))
         AudioPipelineRow(onClick = onOpenPipeline)
     }
 }
@@ -133,9 +143,25 @@ internal fun AudioOutputSheet(
  */
 @Composable
 private fun AudioPipelineRow(onClick: () -> Unit) {
-    val haptics = rememberHaptics()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val subtitle = remember(outputStatus) { outputSummary(outputStatus) }
+
+    AudioActionRow(
+        icon = Icons.Rounded.GraphicEq,
+        title = stringResource(R.string.audio_pipeline),
+        subtitle = subtitle,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun AudioActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
 
     Row(
         modifier = Modifier
@@ -160,7 +186,7 @@ private fun AudioPipelineRow(onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.GraphicEq,
+                imageVector = icon,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.size(20.dp),
@@ -169,7 +195,7 @@ private fun AudioPipelineRow(onClick: () -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.audio_pipeline),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.85f),
                 maxLines = 1,

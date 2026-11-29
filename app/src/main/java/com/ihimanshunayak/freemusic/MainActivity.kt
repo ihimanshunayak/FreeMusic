@@ -895,6 +895,9 @@ private fun FreeMusicApp(
             }
         }
     }
+    LaunchedEffect(detail?.type, artistBrowseId, signedIn) {
+        if (detail?.type == BrowseType.ARTIST && signedIn) viewModel.loadPlaylists()
+    }
     LaunchedEffect(detail?.type, artistBrowseId, artistName, artistSongs.map { it.videoId }, playlists, playlistsLoading, signedIn) {
         if (detail?.type != BrowseType.ARTIST) {
             viewModel.clearArtistPlaylistMemberships()
@@ -2466,6 +2469,19 @@ private fun FreeMusicApp(
                 showSettings = true
                 showListenTogether = true
             },
+            onOpenEqualizer = {
+                showNowPlaying = false
+                showDiscord = false
+                showHistory = false
+                showNotifications = false
+                libraryShowAll = null
+                showAccountScrobbling = false
+                showSources = false
+                showListenTogether = false
+                showReplay = false
+                showSettings = true
+                showEqualizer = true
+            },
             onClearQueue = {
                 // Keep what's playing and context/autoplay; drop user-queued tracks.
                 controller?.let { c ->
@@ -3411,7 +3427,6 @@ private fun FreeMusicApp(
                             onNewPlaylist = { creatingPlaylist = true },
                             onShowAll = { shelf -> libraryShowAll = shelf },
                             replayCards = replayCards,
-                            replaySummary = replay.summary,
                             replayHolder = account?.name.orEmpty(),
                             replayMemberSince = replay.memberSince,
                             onOpenReplay = { page ->

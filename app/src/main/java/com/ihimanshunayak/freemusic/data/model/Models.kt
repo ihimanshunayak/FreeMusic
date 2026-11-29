@@ -300,10 +300,17 @@ data class BrowseItem(
     val type: BrowseType,
 )
 
-/** Match tracks outside an artist page without confusing artists with the same display name. */
-fun Song.isByArtist(browseId: String, name: String): Boolean =
-    artistId?.let { it == browseId }
-        ?: (name.isNotBlank() && artist.trim().equals(name.trim(), ignoreCase = true))
+/** Match an artist credit, including a co-artist when the row only links its first artist. */
+fun Song.isByArtist(browseId: String, name: String): Boolean {
+    if (artistId == browseId && browseId.isNotBlank()) return true
+    if (name.isBlank()) return false
+    val names = artist.split(", ").map(String::trim)
+    // A linked single-artist row can belong to a different artist with the
+    // same display name. Only use names as a fallback for unlinked rows or
+    // explicit multi-artist credits.
+    if (artistId != null && names.size == 1) return false
+    return names.any { it.equals(name.trim(), ignoreCase = true) }
+}
 
 /** Search rows are heterogeneous once filters other than "Songs" are used. */
 sealed interface SearchResult {

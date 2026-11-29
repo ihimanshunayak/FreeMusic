@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/assets/Logo.svg" alt="Free Music icon" width="160" />
+<img src="app/src/main/ic_launcher-playstore.png" alt="Free Music icon" width="160" />
 
 # Free Music
 
@@ -56,7 +56,7 @@ WinUI 3's design system) and libVLC on Windows.
 - **Per-network audio quality** - separate quality ceilings for Wi-Fi and mobile data.
 - **Playback speed control** (0.5x-2.0x) and **skip silence**.
 - **Sleep timer** - fixed presets or "stop after this track".
-- **System equalizer** integration.
+- **Built-in equalizer** - Dynamic tone pad, seven-band manual EQ, presets, and balance; open it from Settings or the player’s audio output panel. System equalizer access is also available.
 - **Stats for nerds** - codec, bit depth, sample rate, and more on the now-playing screen.
 
 ---

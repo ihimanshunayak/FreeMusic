@@ -23,4 +23,12 @@ class ArtistLibraryMatchTest {
         assertTrue(song("  Artist Name  ", null).isByArtist("UC-artist", "artist name"))
         assertFalse(song("Another Artist", null).isByArtist("UC-artist", "Artist Name"))
     }
+
+    @Test
+    fun `co-artist credit matches when only first artist has a browse id`() {
+        assertTrue(song("First Artist, Second Artist", "UC-first")
+            .isByArtist("UC-second", "Second Artist"))
+        assertFalse(song("First Artist, Second Artist", "UC-first")
+            .isByArtist("UC-other", "Second"))
+    }
 }

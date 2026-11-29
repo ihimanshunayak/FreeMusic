@@ -681,6 +681,7 @@ object YtMusicRepository {
         val playlistId = InnertubeParser.parseAlbumPlaylistId(albumResponse) ?: return metadata
         val tracks = pageOf(Innertube.browse("VL${playlistId.removePrefix("VL")}"))
         return tracks.copy(
+            songs = mergePublishedCounts(tracks.songs, metadata.songs),
             library = metadata.library,
             header = metadata.header,
             description = metadata.description,
@@ -961,8 +962,21 @@ object YtMusicRepository {
             }
             val fullSongs = fullSongsDeferred.await()
             val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
+            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) {
+                mergePublishedCounts(fullSongs, page.songs)
+            } else page.songs
             page.copy(songs = resolvedSongs, sections = fullShelves)
+        }
+    }
+
+    /** A backing playlist can omit counts already stated on the artist or album page. */
+    private fun mergePublishedCounts(tracks: List<Song>, pageTracks: List<Song>): List<Song> {
+        val counts = pageTracks.mapNotNull { song ->
+            song.globalPlayCount?.let { song.videoId to it }
+        }.toMap()
+        return tracks.map { song ->
+            if (song.globalPlayCount != null) song
+            else song.copy(globalPlayCount = counts[song.videoId])
         }
     }
 
