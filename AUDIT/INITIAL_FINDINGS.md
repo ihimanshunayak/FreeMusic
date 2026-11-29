@@ -24,6 +24,8 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-006 | Low | Confirmed input-handling weakness | Backend / track metadata | Track metadata is truncated by byte count, which can split a multi-byte UTF-8 character. |
 | AUD-007 | Medium | Verification pending | Android CI | Latest main-branch Android CI run failed; job logs were not retrievable through the available GitHub endpoint, so the root cause is unknown. |
 | AUD-008 | Medium | Confirmed from source | Android credential storage | Listen Together party bearer token is stored in ordinary SharedPreferences and its file is not in the reviewed backup exclusions. |
+| AUD-009 | Medium | Confirmed from manifest | Android App Links | Public invite deep-link intent filter is hard-coded to `freemusic.example.com`, a reserved example domain; production invite links will not match unless that is deliberately the real configured domain (which cannot be a normal production domain). |
+| AUD-010 | Medium | License compliance review required | Native DSP licensing | Native analyzer files identify AGPL-3.0-or-later origin while repository root LICENSE is GPL-3.0; combined distribution obligations and corresponding license notices need explicit reconciliation. |
 
 ## Detailed findings
 
@@ -208,4 +210,40 @@ The feature initializes its preferences with `context.applicationContext.getShar
 
 **Recommended fix:** Store party membership credentials in the existing encrypted preference facility (or a dedicated encrypted store). Also exclude the preference file from both cloud backup and device transfer. Review whether the party code needs persistence at all, and rotate/invalidate the token on sign-out/account change where appropriate.
 
-**Audit progress at this commit:** 22% completed (working estimate based on reviewed areas, not file count). Remaining 78%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-009 — Public invite App Link is hard-coded to a reserved example domain
+
+**Severity:** Medium  
+**Status:** Confirmed from manifest; production impact depends on intended invite domain.
+
+**Relevant file:** `app/src/main/AndroidManifest.xml`, public Listen Together invite intent filter.
+
+The invite filter is configured for `https://freemusic.example.com/invite/......`. The `example.com` domain is reserved for documentation and examples. Unless the application intentionally uses a non-production test domain in this manifest, invite links generated on the actual production domain will not match this Android App Link filter.
+
+**Impact:** Tapping a real production invite may open a browser or another handler instead of Free Music. The filter also declares `autoVerify=true`, which requires a matching Digital Asset Links association for the configured host and signing certificate.
+
+**Recommended fix:** Confirm the canonical invite host used by the backend and invite generator. Replace the placeholder with that exact HTTPS host and publish `/.well-known/assetlinks.json` for the production signing certificate. Add an Android App Links verification test for the release package.
+
+### AUD-010 — AGPL native code and GPL repository license need an explicit distribution-compliance check
+
+**Severity:** Medium (legal/compliance risk, not a confirmed infringement finding)  
+**Status:** Confirmed license declarations; full distribution compliance not yet assessed.
+
+**Relevant files:**
+- `LICENSE` (repository root; GNU GPL version 3)
+- `native/analyzer/audio_analysis.cpp`
+- `native/analyzer/resampler.cpp`
+- `native/analyzer/mel_spectrogram.cpp`
+- `native/analyzer/vocal_spectrogram.cpp`
+- `app/src/main/cpp/jni/analysis_jni.cpp`
+- `app/src/main/cpp/jni/mel_jni.cpp`
+- `app/src/main/cpp/jni/vocal_jni.cpp`
+
+The native analyzer/JNI file headers identify Orchard-derived code under AGPL version 3 or later and explicitly state that the files remain governed by AGPLv3 as part of the combined work. The repository root license file is GPLv3. AGPLv3 and GPLv3 have a specific compatibility mechanism, but the combined-work licensing, source-offer obligations, notices and network-interaction requirements must be reflected correctly in the distributed app and repository.
+
+**Impact:** A mismatch between the repository's top-level license presentation and the actual terms applying to the combined native component can create incomplete or misleading notices and distribution obligations.
+
+**Recommended fix:** Maintain an explicit third-party license/NOTICE inventory, include the applicable AGPLv3 text, identify modified Orchard-derived files and upstream copyright, and have the release distribution process reviewed for GPL/AGPL source and notice obligations. This finding is a compliance review item, not a conclusion that the current distribution is unlawful.
+
+**Audit progress at this commit:** 28% completed (working estimate based on reviewed areas, not file count). Remaining 72%. Do not treat this document as a completed audit or production security sign-off.
