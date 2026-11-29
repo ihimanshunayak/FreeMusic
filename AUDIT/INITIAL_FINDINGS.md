@@ -297,4 +297,23 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 **Recommended fix:** Apply a hard execution-time budget supported by the QuickJS binding, interrupt/cancel evaluation when the budget expires, discard the interrupted engine rather than returning it to the pool, and test an infinite-loop module. Consider trust/permission boundaries for user-configured module sources.
 
 
-**Audit progress at this commit:** 40% completed (working estimate based on reviewed areas, not file count). Remaining 60%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-014 — Android CI does not execute the repository's automated tests
+
+**Severity:** Medium  
+**Status:** Confirmed from workflow configuration.
+
+**Relevant files:**
+- `.github/workflows/android.yml`
+- `app/src/test/`
+- `app/src/androidTest/`
+
+**Observed behavior:** The Android workflow runs `assembleDevDebug` on non-main refs and `assembleProdRelease` on `main`. It uploads APK artifacts, but neither job invokes `test`, `testDevDebugUnitTest`, `testProdReleaseUnitTest`, `connectedCheck`, or an instrumentation-test task. The current repository tree contains 80 Kotlin unit-test files and 2 instrumentation-test files; their presence does not mean they are being executed in CI.
+
+**Impact:** Regressions covered by existing tests can merge without CI detecting them. Build success verifies compilation/packaging, not behavioral correctness. The lack of a test gate is particularly material for playback, downloads, audio output, source modules, and Listen Together.
+
+**Recommended fix:** Add a CI test job that runs the appropriate unit-test variant(s), publishes JUnit XML test results even on failure, and runs instrumentation tests on an emulator where practical. Keep release packaging as a separate gate and make the required test job a dependency of release artifact creation.
+
+
+**Audit progress at this commit:** 44% completed (working estimate based on reviewed areas, not file count). Remaining 56%. Do not treat this document as a completed audit or production security sign-off.
