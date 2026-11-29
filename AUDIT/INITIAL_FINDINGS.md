@@ -426,4 +426,9 @@ The in-memory StateFlow can still contain A+B while the persisted preferences co
 **Recommended fix:** Copy each model to a uniquely named temporary file, flush/close it, validate expected asset length and preferably a packaged checksum, then atomically rename it over the destination. On session-creation failure, quarantine/delete the invalid installed copy so the next attempt can reinstall it. Add a test with a deliberately truncated non-empty destination and verify recovery.
 
 
-**Audit progress at this commit:** 60% completed (working estimate based on reviewed areas, not file count). Remaining 40%. Do not treat this document as a completed audit or production security sign-off.
+**Audit progress re-baselined:** 12% completed (conservative repository-scope estimate); 88% pending. Do not treat this document as a completed audit or production security sign-off.
+
+
+## Audit coverage re-baseline (2026-11-30)
+
+A recursive Git tree inventory of the `main` branch returned **546 tracked files** (tree response not truncated): 490 under `app/`, 22 under `backend/`, 9 under `native/`, with the remainder in build configuration, CI, documentation, assets, and audit records. The previous 60%/72% figures overstated repository-wide coverage because they reflected progress within selected review areas, not the full repository. They are superseded by a conservative **12% completed / 88% pending** working estimate until a file-by-file module ledger is populated. This is not a percentage of files mechanically read; it is a scope-coverage estimate. The existing findings remain source-level findings and are not runtime-verified.
