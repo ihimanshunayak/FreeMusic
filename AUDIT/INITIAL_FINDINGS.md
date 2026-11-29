@@ -28,7 +28,8 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-010 | Medium | License compliance review required | Native DSP licensing | Native analyzer files identify AGPL-3.0-or-later origin while repository root LICENSE is GPL-3.0; combined distribution obligations and corresponding license notices need explicit reconciliation. |
 | AUD-011 | Medium | Parser hardening absent; exploitability platform-dependent | WebDAV XML parsing | PROPFIND XML is parsed with a default `DocumentBuilderFactory` and no explicit XXE/external-entity hardening or response-size cap. |
 | AUD-012 | Medium | Confirmed missing response validation | Download integrity | YouTube range-download accepts any 2xx response rather than requiring a valid 206/Content-Range; a server ignoring Range can cause repeated leading bytes to be written into a file of plausible total length. |
-| AUD-013 | Medium | Confirmed missing execution budget | Third-party JS modules | QuickJS modules have a stack-size cap but no visible execution deadline/instruction budget; a non-terminating module can occupy each engine slot and stall that module's work.
+| AUD-013 | Medium | Confirmed missing execution budget | Third-party JS modules | QuickJS modules have a stack-size cap but no visible execution deadline/instruction budget; a non-terminating module can occupy each engine slot and stall that module's work. |
+| AUD-014 | Medium | Confirmed from CI workflow | Android CI / test coverage | Android workflow builds APK variants but never invokes unit-test or instrumentation-test Gradle tasks, despite a substantial test suite in the repository. |
 
 ## Detailed findings
 
