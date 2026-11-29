@@ -1,0 +1,195 @@
+# Free Music Repository Audit
+
+**Repository:** https://github.com/ihimanshunayak/FreeMusic  
+**Branch reviewed:** `main`  
+**Audit date:** 2026-11-29 (Asia/Kolkata)  
+**Status:** In progress — this is not a final certification or a complete line-by-line audit.  
+**Production source changes:** None made as part of this audit.
+
+## Executive status
+
+The repository tree currently contains 544 tracked files, including 403 Kotlin files, 10 Go files, 8 C++ files, 4 C++ headers and 1 Python file. File counts are inventory data, not evidence that every file has been reviewed.
+
+The audit has so far concentrated on the Go Listen Together backend, its WebSocket hub and protocol, Android authentication/session storage, playback synchronization integration, app manifest, Gradle configuration and GitHub Actions workflows.
+
+### Findings at this stage
+
+| ID | Severity | Status | Area | Summary |
+|---|---|---|---|---|
+| AUD-001 | High | Confirmed from source | Backend / WebSocket lifecycle | Old socket cleanup can mark a member offline after a replacement socket has connected. |
+| AUD-002 | High | Confirmed from workflow | Deployment / CI | Backend deployment health check targets the reserved `api.freemusic.example.com` example domain. |
+| AUD-003 | Medium | Confirmed design limitation | Backend identity | Server accepts client-supplied user identity and does not verify Google identity. This is explicitly documented, but is not suitable as the trust model for account-level remote control. |
+| AUD-004 | Medium | Confirmed missing control | Backend abuse protection | Party creation is IP-rate-limited; the public join endpoint has no corresponding IP-level rate limiter. |
+| AUD-005 | Medium | Potential race | Backend / WebSocket lifecycle | A member can be removed after token authentication but before the upgraded socket is attached and marked connected. Needs a deterministic concurrency test. |
+| AUD-006 | Low | Confirmed input-handling weakness | Backend / track metadata | Track metadata is truncated by byte count, which can split a multi-byte UTF-8 character. |
+| AUD-007 | Medium | Verification pending | Android CI | Latest main-branch Android CI run failed; job logs were not retrievable through the available GitHub endpoint, so the root cause is unknown. |
+
+## Detailed findings
+
+### AUD-001 — Replacement WebSocket can be marked offline by stale cleanup
+
+**Severity:** High  
+**Status:** Confirmed from code path; runtime reproduction still required.
+
+**Relevant files:**
+- `backend/main.go`, `handleWebSocket` (approximately lines 742–812)
+- `backend/hub/hub.go`, `Attach` and `Detach` (approximately lines 30–80)
+- `backend/party/party.go`, `MarkConnected` (approximately lines 620–650)
+
+**Observed behavior:**
+1. A new WebSocket for an existing member is accepted.
+2. `Hub.Attach` replaces the member's old socket and closes the previous socket.
+3. The previous socket's read loop exits and executes its deferred cleanup.
+4. The deferred cleanup calls `p.MarkConnected(member, false)` without checking whether that old socket is still the active socket for the member.
+5. The new socket can therefore remain attached while the member record is marked disconnected.
+
+`Hub.Detach` correctly checks socket identity before deleting the hub entry, but the party-member connected flag is updated unconditionally in the WebSocket handler. This creates inconsistent hub and party state.
+
+**Impact:** UI may show a connected device as offline; disconnect grace and party lifecycle decisions may run against incorrect presence state.
+
+**Recommended fix:** Make detach/connected-state transition conditional on the socket still being the current socket for that member. One option is a hub method that atomically reports whether the supplied SafeConn was removed as the current connection; only then should the handler mark that member disconnected. Add a reconnect test where the old connection is closed after the new connection attaches.
+
+### AUD-002 — Deployment health check points to an example domain
+
+**Severity:** High  
+**Status:** Confirmed in committed workflow configuration.
+
+**Relevant file:** `.github/workflows/deploy-backend.yml`, health-check step.
+
+The deployment workflow calls:
+
+`https://api.freemusic.example.com/healthz`
+
+The `example.com` domain is reserved for documentation/examples. Unless this is intentionally overridden outside the workflow (it is a literal URL here), the health-check step will not verify the deployed Oracle VM service and will normally fail after deployment.
+
+**Impact:** A successful deployment can be reported as failed because the workflow probes the wrong hostname. This also makes automated post-deployment verification unreliable.
+
+**Recommended fix:** Replace the literal with a GitHub Actions variable/secret such as `BACKEND_HEALTHCHECK_URL`, or use the actual production API domain. Keep the health check tied to the same domain configured in Caddy and the Android app. Do not guess the production hostname.
+
+### AUD-003 — Google account identity is asserted by the client, not verified by the server
+
+**Severity:** Medium for current Listen Together; High if reused for account-level remote control.  
+**Status:** Confirmed and explicitly documented as a design trade-off.
+
+**Relevant files:**
+- `backend/protocol/protocol.go`, `JoinRequest`
+- `backend/main.go`, `handleCreateParty` and `handleJoinParty`
+- `backend/README.md`, “Identity, and what it is worth”
+- `app/src/main/java/com/ihimanshunayak/freemusic/data/listentogether/ListenTogether.kt`, `identity()`
+
+The Android app derives a stable pseudonymous user ID from local account/profile identifiers. The server receives `userId`, `deviceId`, display name and avatar in the request, validates their shape, and issues a party token. It does not verify a Google ID token or independently prove that the submitted account belongs to the caller. The backend README explicitly acknowledges this.
+
+**Impact:** A caller who can reach the join endpoint and knows a party code can submit another user's display identity. The membership token protects subsequent party actions, but does not prove the identity claim.
+
+**Recommended fix before account-level remote control:** Add a separate backend authentication layer that validates Google-issued ID tokens (signature, issuer, audience, expiry and subject). Use the verified `sub` as the account identity. Do not send YouTube session cookies or SAPISID cookies to the custom backend.
+
+### AUD-004 — Join endpoint lacks IP-level rate limiting
+
+**Severity:** Medium  
+**Status:** Confirmed from route implementation.
+
+**Relevant file:** `backend/main.go`.
+
+The `POST /api/parties` handler calls `createLimiter.Allow(clientIP(r))`. The `POST /api/parties/{code}/join` handler does not use a comparable limiter. Join requests are validated and require a valid party code, but repeated guesses are not throttled at the REST route level.
+
+**Impact:** Repeated code-guessing and request flooding can consume CPU and generate unnecessary party lookups. Six-character codes provide entropy, but do not remove the need for abuse controls.
+
+**Recommended fix:** Add a separate join-attempt limiter keyed by trusted client IP and, where useful, normalized party code. Return HTTP 429 with a stable error code. Ensure proxy trust configuration is correct before relying on forwarded client IP headers.
+
+### AUD-005 — Race window between WebSocket authentication and connection registration
+
+**Severity:** Medium  
+**Status:** Potential; needs a deterministic test.
+
+**Relevant file:** `backend/main.go`, `handleWebSocket`.
+
+The handler authenticates a member under the party lock, releases the lock, performs the WebSocket upgrade, then reacquires the party lock to mark the member connected and attaches the socket. A concurrent leave/kick/removal can potentially remove the member in the interval between authentication and registration.
+
+**Impact:** A socket may be attached for a member that is no longer in the party map, or presence state may be inconsistent.
+
+**Recommended fix:** After upgrade, revalidate that the member is still present and that its token is still current before attaching/marking connected. If validation fails, close the new socket. Add a race test covering leave/kick during handshake.
+
+### AUD-006 — Track metadata truncation can split UTF-8 characters
+
+**Severity:** Low  
+**Status:** Confirmed input-handling weakness.
+
+**Relevant file:** `backend/party/party.go`, `TrackFromWire`.
+
+The code truncates video IDs, titles, artists and thumbnail URLs using byte slicing such as `title[:300]`. Go string length and slicing operate on bytes. A multi-byte UTF-8 character at the truncation boundary can be split, leaving invalid UTF-8 in the string.
+
+**Impact:** Some non-English song titles or artist names may be corrupted when serialized or displayed.
+
+**Recommended fix:** Truncate at valid UTF-8 rune boundaries (or use a helper that preserves valid UTF-8) and add tests with Hindi, emoji and other multi-byte strings at the exact boundary.
+
+### AUD-007 — Latest Android CI failure root cause not yet known
+
+**Severity:** Medium operational blocker  
+**Status:** Failure confirmed; root cause unverified.
+
+**Workflow:** [Android CI run 87](https://github.com/ihimanshunayak/FreeMusic/actions/runs/46294506358)  
+**Commit:** `30420f2cc8327eb7ddece6e64b1d4232d406ca64`
+
+The run on `main` completed with `build-prod-release` failed and `build-dev-debug` skipped, as expected from the workflow's branch conditions. The job log download endpoint returned a 404/BlobNotFound response. Therefore the exact failing step and cause cannot responsibly be stated yet.
+
+**Recommended next step:** Retrieve the job logs directly from GitHub Actions UI or a fresh API log download, then classify the failure. Do not assume it is an Android source-code compile error.
+
+## Reviewed architecture and controls
+
+### Backend
+
+- Go HTTP server uses explicit REST routes and Gorilla WebSocket.
+- REST JSON bodies are size-limited and reject trailing JSON values.
+- WebSocket frames have a configured maximum size and per-member frame/control token buckets.
+- Party mutations are generally protected by the party mutex.
+- WebSocket writes are serialized per connection by `hub.SafeConn`.
+- Party tokens are compared using constant-time comparison.
+- Party codes are generated using `crypto/rand`.
+- Party and queue sizes have configured bounds.
+- Party state is held in process memory; it is not durable across process restart and the README correctly calls out the single-instance constraint.
+- Browser origins are allowlisted; native clients without an Origin header are intentionally supported. This is not equivalent to user authentication.
+
+### Android authentication and storage
+
+- YouTube session cookies and Discord token are stored through `EncryptedPrefs`.
+- Encrypted and plaintext fallback preference files are excluded from Android cloud backup and device transfer rules.
+- The encrypted-preference implementation deliberately falls back to plaintext preferences if Android Keystore encryption is unavailable. This is a documented compatibility fallback but weakens at-rest protection on affected devices. Consider a user-visible security state and avoid silently storing long-lived credentials in plaintext where possible.
+- Account sessions are serialized as JSON in the encrypted preference store. A deeper lifecycle review of account switching, logout, migration and WebView cookie isolation remains pending.
+
+### Playback
+
+- `PlaybackService` owns the Media3 playback lifecycle and party synchronization is bound from the service rather than the UI.
+- `PartySync` separates outbound user intents from inbound reconciliation to reduce echo loops.
+- PlaybackService is a very large source file (about 382 KB); it needs dedicated function-by-function review and focused tests. This audit has not yet completed that review.
+- Bluetooth audio routing and the separate Bluetooth Audio Sync research plan are not the same feature as account-level remote control.
+
+### Android manifest and build
+
+- App targets SDK 36, compiles against SDK 37, and supports API 26+.
+- Manifest declares foreground media playback and data-sync service permissions, media audio access, notification permission, Bluetooth connect, and APK install request permission.
+- `usesCleartextTraffic=false` is set.
+- Release build enables R8 minification and uses a custom stripped NewPipeExtractor jar to avoid duplicate class definitions; this is a complex build customization and should have reproducible clean-checkout CI coverage.
+- The Android CI workflow uses a custom Android SDK 37.0 to 37 directory/metadata shim. This is fragile and should be revalidated when AGP/SDK tooling changes.
+- The Android workflow runs the selected Gradle assemble task but does not run the full unit-test suite in the shown workflow. Backend CI separately runs `go vet ./...` and `go test ./...` when backend paths change.
+
+## Verification limitations
+
+This review was performed by reading repository files and GitHub metadata. No local checkout, Android emulator, physical device, Go race detector, Gradle build, or runtime penetration test was run in this environment. Therefore:
+- Source-level findings are identified as such.
+- Potential races require reproduction/tests.
+- The CI failure cause is unknown until logs are obtained.
+- No claim is made that all 544 files or all 403 Kotlin files have been reviewed.
+
+## Remaining audit plan
+
+1. Complete Android auth/account lifecycle review, including WebView cookie capture, account switching, sign-out, session migration and secure storage.
+2. Review PlaybackService in logical sections: player creation, stream resolution, crossfade, queue, recovery, foreground lifecycle, media session and shutdown.
+3. Review all playback/audio pipeline classes and JNI/C++ boundary, including buffer ownership, threading, native error handling and 16 KB page alignment.
+4. Review download/offline library, source/add-on execution sandbox, local file providers (SMB/WebDAV), lyrics, scrobbling and external integrations.
+5. Review all Kotlin unit and instrumentation tests for coverage gaps and flaky assumptions.
+6. Inspect all remaining build scripts, dependency versions, ProGuard rules, backup rules, exported components and release signing path.
+7. Obtain Android CI logs and verify deployment workflow against the actual production domain.
+8. Run Go tests including `go test -race ./...`, static analysis, clean Gradle builds and available device tests when a reproducible build environment is available.
+9. Update this report with file-level findings and a final residual-risk statement.
+
+**Audit progress:** Partial. Do not treat this document as a completed audit or production security sign-off.
