@@ -8,7 +8,7 @@
 
 ## Executive status
 
-The repository tree currently contains 544 tracked files, including 403 Kotlin files, 10 Go files, 8 C++ files, 4 C++ headers and 1 Python file. File counts are inventory data, not evidence that every file has been reviewed.
+The repository tree currently contains 546 tracked files, including 403 Kotlin files, 10 Go files, 8 C++ files, 4 C++ headers and 1 Python file. File counts are inventory data, not evidence that every file has been reviewed.
 
 The audit has so far concentrated on the Go Listen Together backend, its WebSocket hub and protocol, Android authentication/session storage, playback synchronization integration, app manifest, Gradle configuration and GitHub Actions workflows.
 
@@ -116,11 +116,11 @@ The `POST /api/parties` handler calls `createLimiter.Allow(clientIP(r))`. The `P
 
 **Relevant file:** `backend/main.go`, `handleWebSocket`.
 
-The handler authenticates a member under the party lock, releases the lock, performs the WebSocket upgrade, then reacquires the party lock to mark the member connected and attaches the socket. A concurrent leave/kick/removal can potentially remove the member in the interval between authentication and registration.
+The handler authenticates a member under the party lock, releases the lock, performs the WebSocket upgrade, then reacquires the lock to mark the previously returned `*Member` connected. It does not verify that the member is still present in `p.Members` or that the token remains current. In parallel, `applyControl` operates on the retained member pointer and does not re-check membership. A concrete interleaving is: (1) handshake authenticates; (2) host kicks the member, `p.Remove` deletes it and `hubInst.CloseMember` finds no socket yet; (3) handshake finishes, marks the deleted member connected and attaches the socket; (4) the socket can continue to submit controls. The same registration gap can occur around explicit leave.
 
-**Impact:** A socket may be attached for a member that is no longer in the party map, or presence state may be inconsistent.
+**Impact:** A kicked/removed member can regain an active socket after removal and, while host-only control is disabled, continue controlling party playback/queue despite no longer appearing in the party member map. This is an authorization/lifecycle defect, not merely a presence inconsistency.
 
-**Recommended fix:** After upgrade, revalidate that the member is still present and that its token is still current before attaching/marking connected. If validation fails, close the new socket. Add a race test covering leave/kick during handshake.
+**Recommended fix:** After upgrade, reacquire the party lock and verify by member ID that the exact member is still present and its token still matches before marking connected or attaching the socket. Prefer a single serialized registration/removal protocol so kick/leave cannot race the attach. If validation fails, close the new socket. Add deterministic tests using a controllable upgrader/handshake barrier for kick and leave races; also make `applyControl` reject members no longer registered.
 
 ### AUD-006 — Track metadata truncation can split UTF-8 characters
 
@@ -426,9 +426,20 @@ The in-memory StateFlow can still contain A+B while the persisted preferences co
 **Recommended fix:** Copy each model to a uniquely named temporary file, flush/close it, validate expected asset length and preferably a packaged checksum, then atomically rename it over the destination. On session-creation failure, quarantine/delete the invalid installed copy so the next attempt can reinstall it. Add a test with a deliberately truncated non-empty destination and verify recovery.
 
 
-**Audit progress re-baselined:** 12% completed (conservative repository-scope estimate); 88% pending. Do not treat this document as a completed audit or production security sign-off.
+**Audit progress re-baselined:** 14% completed (conservative repository-scope estimate); 86% pending. Do not treat this document as a completed audit or production security sign-off.
 
 
 ## Audit coverage re-baseline (2026-11-30)
 
-A recursive Git tree inventory of the `main` branch returned **546 tracked files** (tree response not truncated): 490 under `app/`, 22 under `backend/`, 9 under `native/`, with the remainder in build configuration, CI, documentation, assets, and audit records. The previous 60%/72% figures overstated repository-wide coverage because they reflected progress within selected review areas, not the full repository. They are superseded by a conservative **12% completed / 88% pending** working estimate until a file-by-file module ledger is populated. This is not a percentage of files mechanically read; it is a scope-coverage estimate. The existing findings remain source-level findings and are not runtime-verified.
+A recursive Git tree inventory of the `main` branch returned **546 tracked files** (tree response not truncated): 490 under `app/`, 22 under `backend/`, 9 under `native/`, with the remainder in build configuration, CI, documentation, assets, and audit records. The previous 60%/72% figures overstated repository-wide coverage because they reflected progress within selected review areas, not the full repository. They are superseded by a conservative **14% completed / 86% pending** working estimate until a file-by-file module ledger is populated. This is not a percentage of files mechanically read; it is a scope-coverage estimate. The existing findings remain source-level findings and are not runtime-verified.
+
+
+### Backend review update (2026-11-30)
+
+The backend review has now covered the 22-file backend inventory at source level: HTTP routes and handlers, WebSocket frame handling, party/hub/protocol/configuration code, tests, deployment scripts, systemd units, Caddy configuration, Render blueprint, README and the live-party probe. This is source inspection only; Go tests, `go vet`, race detector, deployment execution and live-server probes were not run in this session.
+
+- **AUD-005 is upgraded from potential Medium to confirmed High** based on the handshake/removal interleaving described above. It needs a deterministic regression test and runtime reproduction, but the authorization gap is directly visible in the control flow.
+- **AUD-004 is reconfirmed:** party creation has an IP limiter; the public join handler has none. It remains a Medium abuse-control gap.
+- The party token check uses constant-time comparison; WebSocket frame and control token buckets exist; request bodies and WebSocket frames are bounded; CORS/origin checks and proxy trust are configurable. These are positive controls, not proof of overall backend security.
+- Deployment review noted that `freemusic-keepalive.service` deliberately runs a continuously spinning shell loop with a 50% CPU quota and idle scheduling to influence Oracle free-tier reclaim heuristics. This is an operational/hosting-policy risk requiring explicit review against the provider's current terms and VM performance expectations; it is not being classified as a code vulnerability without that verification.
+- `backend/tools/jam_probe.py` is a manual live-server probe and was not executed. Its default URL is a placeholder, so an explicit target server is required.
