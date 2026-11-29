@@ -27,6 +27,8 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-009 | Medium | Confirmed from manifest | Android App Links | Public invite deep-link intent filter is hard-coded to `freemusic.example.com`, a reserved example domain; production invite links will not match unless that is deliberately the real configured domain (which cannot be a normal production domain). |
 | AUD-010 | Medium | License compliance review required | Native DSP licensing | Native analyzer files identify AGPL-3.0-or-later origin while repository root LICENSE is GPL-3.0; combined distribution obligations and corresponding license notices need explicit reconciliation. |
 | AUD-011 | Medium | Parser hardening absent; exploitability platform-dependent | WebDAV XML parsing | PROPFIND XML is parsed with a default `DocumentBuilderFactory` and no explicit XXE/external-entity hardening or response-size cap. |
+| AUD-012 | Medium | Confirmed missing response validation | Download integrity | YouTube range-download accepts any 2xx response rather than requiring a valid 206/Content-Range; a server ignoring Range can cause repeated leading bytes to be written into a file of plausible total length. |
+| AUD-013 | Medium | Confirmed missing execution budget | Third-party JS modules | QuickJS modules have a stack-size cap but no visible execution deadline/instruction budget; a non-terminating module can occupy each engine slot and stall that module's work.
 
 ## Detailed findings
 
@@ -266,4 +268,33 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 **Recommended fix:** Configure secure XML parser features explicitly (fail closed if critical protections cannot be applied), disable external entity and DTD resolution, install an entity resolver that rejects external resources, and enforce a bounded response body before parsing. Add tests containing a DOCTYPE/external entity and oversized XML input; verify they are rejected without resolving external resources.
 
 
-**Audit progress at this commit:** 36% completed (working estimate based on reviewed areas, not file count). Remaining 64%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-012 — Range downloader does not validate partial-content responses
+
+**Severity:** Medium  
+**Status:** Confirmed missing response validation in source; reproduction against a range-ignoring server remains pending.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/download/Downloader.kt`, `fetch` and `open`.
+
+**Observed behavior:** The downloader sends a `Range: bytes=start-end` request, but accepts every HTTP status in `200..299`. It does not require HTTP 206, nor validate that `Content-Range` starts at the requested offset and covers the requested byte interval. It reads at most the requested chunk length from each response and then advances the output position.
+
+**Impact:** If the upstream server ignores Range and responds with HTTP 200 containing the whole file, each iteration can write the beginning of the file into the next output segment. The final byte count can still reach the advertised total, so a corrupted file may appear to have completed successfully. This is especially relevant to a chunked downloader because the code itself documents that non-range servers can return the full file.
+
+**Recommended fix:** For nonzero offsets, require HTTP 206 and validate `Content-Range` against the requested start/end and known total. Reject a 200 response rather than appending it. Add a MockWebServer regression test that deliberately ignores Range and assert that the download fails without committing a completed file.
+
+### AUD-013 — Third-party QuickJS modules have no visible execution deadline
+
+**Severity:** Medium  
+**Status:** Confirmed missing timeout/budget in the reviewed executor path; practical impact depends on module trust and runtime scheduling.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/data/sources/module/QuickJsExecutor.kt`, `newEngine`, `callOn`, and per-module engine pool.
+
+**Observed behavior:** Module JavaScript is downloaded and evaluated in QuickJS. The executor sets `maxStackSize`, but the reviewed execution path does not set a CPU deadline, instruction budget, or cancellation/interrupt handler for synchronous JavaScript execution. Each module can occupy up to `ENGINES_PER_MODULE` interpreter instances. Network fetches have OkHttp timeouts, but those do not bound pure JavaScript loops.
+
+**Impact:** A buggy or malicious module containing a non-terminating synchronous loop can hold an interpreter indefinitely. Repeated calls can consume all three engine slots for that module, leaving its searches/stream resolution waiting. This is primarily an availability/isolation concern; the reviewed QuickJS bridge does not expose Android filesystem APIs directly.
+
+**Recommended fix:** Apply a hard execution-time budget supported by the QuickJS binding, interrupt/cancel evaluation when the budget expires, discard the interrupted engine rather than returning it to the pool, and test an infinite-loop module. Consider trust/permission boundaries for user-configured module sources.
+
+
+**Audit progress at this commit:** 40% completed (working estimate based on reviewed areas, not file count). Remaining 60%. Do not treat this document as a completed audit or production security sign-off.
