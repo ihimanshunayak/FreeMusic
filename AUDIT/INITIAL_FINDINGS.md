@@ -378,4 +378,33 @@ The in-memory StateFlow can still contain A+B while the persisted preferences co
 **Recommended fix:** Move both StateFlow transformations and the corresponding persistence into the same `recordLock` critical section, or use a single serialized persistence actor that always reads the latest state at write time. Add a concurrency regression test with barriers/latches that forces the older snapshot to persist last, then recreate the store and assert that every completed download remains registered.
 
 
-**Audit progress at this commit:** 52% completed (working estimate based on reviewed areas, not file count). Remaining 48%. Do not treat this document as a completed audit or production security sign-off.
+
+### AUD-018 — WebDAV PROPFIND can redirect credentialed crawling to an external host
+
+**Severity:** Medium  
+**Status:** Confirmed from source; live credential-capture reproduction not run.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/data/webdav/WebDavClient.kt`, `resolveHref`, `parseMultistatus`, `listLibrary`, and `propfindRequest`.
+
+**Observed behavior:** `resolveHref` intentionally preserves an absolute `http(s)` href unchanged, including a URL whose host differs from the configured WebDAV server. `listLibrary` accepts collection entries from that parsed response and queues them for recursive traversal. Every recursive request is built by `propfindRequest`, which attaches the configured Basic Authorization header without checking that the target host is still the configured host. The existing `WebDavTest` even verifies that an absolute href on `other.example.com` is preserved, but does not test credential isolation during recursive traversal.
+
+**Impact:** A malicious or compromised WebDAV endpoint can return an external collection URL in its multistatus response. The app can then issue a PROPFIND request to that third-party host with the user's configured WebDAV username/password. This is a credential-forwarding risk distinct from the HTTP-vs-HTTPS issue in AUD-015; it can occur even when the configured server uses HTTPS.
+
+**Recommended fix:** Before following any href, require the resolved URL's scheme, host, and effective port to match the configured origin. Reject external collection and file URLs (or treat them as inert entries that are never fetched). Centralize authenticated request construction so every request enforces the same origin check. Add a MockWebServer regression test with an external absolute collection href and assert that no credentialed request is sent to the external server.
+
+
+### AUD-019 — Analysis cache filenames can collide for distinct track IDs
+
+**Severity:** Low  
+**Status:** Confirmed deterministic collision in source; user-visible wrong-analysis reproduction pending.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/playback/smart/AnalysisStore.kt`, `fileNameFor`.
+
+**Observed behavior:** Cache filenames are derived only from `trackId.hashCode()` and `trackId.length`. Java/Kotlin string hashes are not collision-resistant. Distinct equal-length strings such as `"Aa"` and `"BB"` have the same hash; prepending the same prefix preserves the collision. Both IDs therefore map to the same JSON file.
+
+**Impact:** If two distinct track IDs collide, saving one analysis overwrites the other's cache entry. A later load for either ID can deserialize the other track's tempo, beat grid, cue points, and vocal data, then label the result with the requested track ID. This can lead to incorrect transition planning and can persist across app restarts. The collision is uncommon with arbitrary IDs but is straightforward to construct and should not be treated as cryptographic identity.
+
+**Recommended fix:** Use a collision-resistant digest (for example SHA-256 over the UTF-8 track ID) as the filename, or store and verify the original track ID inside the serialized record before accepting a cache hit. Add a test using two distinct IDs with the same Java hash and length; assert that their files and loaded analyses remain independent.
+
+
+**Audit progress at this commit:** 56% completed (working estimate based on reviewed areas, not file count). Remaining 44%. Do not treat this document as a completed audit or production security sign-off.
