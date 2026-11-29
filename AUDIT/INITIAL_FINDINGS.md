@@ -32,6 +32,7 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-014 | Medium | Confirmed from CI workflow | Android CI / test coverage | Android workflow builds APK variants but never invokes unit-test or instrumentation-test Gradle tasks, despite a substantial test suite in the repository. |
 | AUD-015 | Medium | Confirmed protocol/configuration behavior | WebDAV credential transport | WebDAV accepts plain HTTP URLs while sending Basic Authentication; credentials are only Base64-encoded and can be recovered by anyone observing the network. |
 | AUD-016 | Medium | Confirmed fallback behavior; device-dependent exposure | Credential storage | When Android Keystore/EncryptedSharedPreferences is unavailable, credential storage silently falls back to ordinary SharedPreferences, including Google session cookies and service passwords. |
+| AUD-017 | Medium | Confirmed concurrency flaw from source | Download metadata persistence | Concurrent download completions can persist an older snapshot after a newer one because StateFlow snapshots are captured before acquiring the persistence lock, potentially losing saved-download records after restart. |
 
 ## Detailed findings
 
@@ -353,4 +354,28 @@ The native analyzer/JNI file headers identify Orchard-derived code under AGPL ve
 **Recommended fix:** Make the storage security state explicit (encrypted, degraded, or unavailable). For high-value credentials, prefer refusing persistence or requiring explicit user acknowledgement over silent plaintext storage. If compatibility requires the fallback, clearly disclose the reduced protection, avoid logging sensitive exception details, and add tests for both fallback branches and migration recovery.
 
 
-**Audit progress at this commit:** 48% completed (working estimate based on reviewed areas, not file count). Remaining 52%. Do not treat this document as a completed audit or production security sign-off.
+
+
+### AUD-017 — Concurrent download completions can overwrite newer saved metadata
+
+**Severity:** Medium  
+**Status:** Confirmed race from source; deterministic runtime test still required.
+
+**Relevant file:** `app/src/main/java/com/ihimanshunayak/freemusic/download/Downloads.kt`, `record`.
+
+**Observed behavior:** `record` obtains `savedMap` and `metaMap` by calling `MutableStateFlow.updateAndGet` before entering `synchronized(recordLock)`. The lock serializes the SharedPreferences writes, but it does not serialize the snapshot creation with those writes.
+
+A valid interleaving is:
+1. Download A updates the in-memory map and captures snapshot A.
+2. Download B updates the map and captures the newer snapshot A+B.
+3. B acquires `recordLock` first and persists A+B.
+4. A then acquires the lock and persists its older snapshot A.
+
+The in-memory StateFlow can still contain A+B while the persisted preferences contain only A. The same ordering issue applies to the metadata snapshot.
+
+**Impact:** With the four concurrent download workers, a track can appear downloaded during the current process but disappear from the app's saved-download registry after restart. The audio file itself may remain on disk, but its ID/metadata mapping can be lost.
+
+**Recommended fix:** Move both StateFlow transformations and the corresponding persistence into the same `recordLock` critical section, or use a single serialized persistence actor that always reads the latest state at write time. Add a concurrency regression test with barriers/latches that forces the older snapshot to persist last, then recreate the store and assert that every completed download remains registered.
+
+
+**Audit progress at this commit:** 52% completed (working estimate based on reviewed areas, not file count). Remaining 48%. Do not treat this document as a completed audit or production security sign-off.
