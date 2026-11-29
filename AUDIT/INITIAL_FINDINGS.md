@@ -35,6 +35,7 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-017 | Medium | Confirmed concurrency flaw from source | Download metadata persistence | Concurrent download completions can persist an older snapshot after a newer one because StateFlow snapshots are captured before acquiring the persistence lock, potentially losing saved-download records after restart. |
 | AUD-018 | Medium | Confirmed credential-forwarding path | WebDAV origin validation | A PROPFIND response can supply an external absolute collection URL; recursive listing follows it and attaches the configured Basic credentials without checking the destination origin. |
 | AUD-019 | Low | Confirmed deterministic hash collision | Smart analysis cache | Analysis cache filenames use only Java String hash and length, so distinct equal-length track IDs can map to the same file and load another track's analysis. |
+| AUD-020 | Low | Confirmed non-atomic asset installation | ONNX model loading | Beat and vocal model assets are copied directly to their final files; a process interruption can leave a non-empty truncated file that future launches treat as installed, preventing automatic repair. |
 
 ## Detailed findings
 
@@ -409,4 +410,20 @@ The in-memory StateFlow can still contain A+B while the persisted preferences co
 **Recommended fix:** Use a collision-resistant digest (for example SHA-256 over the UTF-8 track ID) as the filename, or store and verify the original track ID inside the serialized record before accepting a cache hit. Add a test using two distinct IDs with the same Java hash and length; assert that their files and loaded analyses remain independent.
 
 
-**Audit progress at this commit:** 56% completed (working estimate based on reviewed areas, not file count). Remaining 44%. Do not treat this document as a completed audit or production security sign-off.
+### AUD-020 — Interrupted ONNX model copy can leave a permanently unusable model file
+
+**Severity:** Low  
+**Status:** Confirmed non-atomic file-installation path; interruption/relaunch reproduction pending.
+
+**Relevant files:**
+- `app/src/main/java/com/ihimanshunayak/freemusic/playback/smart/BeatTracker.kt`, `session`
+- `app/src/main/java/com/ihimanshunayak/freemusic/playback/smart/VocalTracker.kt`, `session`
+
+**Observed behavior:** Both model loaders copy their packaged ONNX asset directly into the final `filesDir` path using `file.outputStream().use { input.copyTo(it) }`. The copy is skipped whenever the destination exists and has nonzero length. The ONNX session is then created from that destination file. Unlike the analysis cache's temp-file-and-rename strategy, model installation does not stage to a temporary file, verify the copied length/checksum, or atomically rename a completed copy.
+
+**Impact:** If the process is killed or storage fails after some bytes have been written, the destination can remain non-empty but truncated. On the next launch the existence/length check treats it as installed, and ONNX session creation fails. Since the partial file remains non-empty, subsequent attempts skip copying the packaged asset again. The affected feature can therefore remain unavailable across launches until the bad file is removed or replaced. Playback itself is designed to degrade when analysis is unavailable; this is not evidence of audio playback failure.
+
+**Recommended fix:** Copy each model to a uniquely named temporary file, flush/close it, validate expected asset length and preferably a packaged checksum, then atomically rename it over the destination. On session-creation failure, quarantine/delete the invalid installed copy so the next attempt can reinstall it. Add a test with a deliberately truncated non-empty destination and verify recovery.
+
+
+**Audit progress at this commit:** 60% completed (working estimate based on reviewed areas, not file count). Remaining 40%. Do not treat this document as a completed audit or production security sign-off.
