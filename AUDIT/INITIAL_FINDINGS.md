@@ -33,6 +33,8 @@ The audit has so far concentrated on the Go Listen Together backend, its WebSock
 | AUD-015 | Medium | Confirmed protocol/configuration behavior | WebDAV credential transport | WebDAV accepts plain HTTP URLs while sending Basic Authentication; credentials are only Base64-encoded and can be recovered by anyone observing the network. |
 | AUD-016 | Medium | Confirmed fallback behavior; device-dependent exposure | Credential storage | When Android Keystore/EncryptedSharedPreferences is unavailable, credential storage silently falls back to ordinary SharedPreferences, including Google session cookies and service passwords. |
 | AUD-017 | Medium | Confirmed concurrency flaw from source | Download metadata persistence | Concurrent download completions can persist an older snapshot after a newer one because StateFlow snapshots are captured before acquiring the persistence lock, potentially losing saved-download records after restart. |
+| AUD-018 | Medium | Confirmed credential-forwarding path | WebDAV origin validation | A PROPFIND response can supply an external absolute collection URL; recursive listing follows it and attaches the configured Basic credentials without checking the destination origin. |
+| AUD-019 | Low | Confirmed deterministic hash collision | Smart analysis cache | Analysis cache filenames use only Java String hash and length, so distinct equal-length track IDs can map to the same file and load another track's analysis. |
 
 ## Detailed findings
 
