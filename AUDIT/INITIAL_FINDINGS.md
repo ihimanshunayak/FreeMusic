@@ -208,4 +208,4 @@ The feature initializes its preferences with `context.applicationContext.getShar
 
 **Recommended fix:** Store party membership credentials in the existing encrypted preference facility (or a dedicated encrypted store). Also exclude the preference file from both cloud backup and device transfer. Review whether the party code needs persistence at all, and rotate/invalidate the token on sign-out/account change where appropriate.
 
-**Audit progress:** Partial. Do not treat this document as a completed audit or production security sign-off.
+**Audit progress at this commit:** 22% completed (working estimate based on reviewed areas, not file count). Remaining 78%. Do not treat this document as a completed audit or production security sign-off.
