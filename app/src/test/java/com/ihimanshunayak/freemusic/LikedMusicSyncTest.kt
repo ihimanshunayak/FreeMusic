@@ -32,6 +32,24 @@ class LikedMusicSyncTest {
     private fun songs(n: Int, offset: Int): List<Song> =
         List(n) { song("v${offset + it}") }
 
+    @Test
+    fun `liked sync exposes songs from every continuation page`() = runBlocking {
+        val pages = mapOf(
+            "first" to SongPage(songs = songs(2, 0), continuation = "second"),
+            "second" to SongPage(songs = songs(2, 2), continuation = null),
+        )
+        val seen = mutableListOf<String>()
+
+        YtMusicRepository.syncLikedMusic(
+            firstToken = "first",
+            onPage = { page -> seen += page.map { it.videoId } },
+            loadNext = { pages[it] },
+        )
+
+        assertEquals(listOf("v0", "v1", "v2", "v3"), seen)
+        assertEquals(seen.toSet(), LikeState.overrides.value.keys)
+    }
+
     @After
     fun tearDown() {
         LikeState.clear()

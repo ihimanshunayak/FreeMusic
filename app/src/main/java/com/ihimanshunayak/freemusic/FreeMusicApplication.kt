@@ -12,6 +12,7 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import com.ihimanshunayak.freemusic.auth.AuthStore
 import com.ihimanshunayak.freemusic.data.canvas.CanvasCache
+import com.ihimanshunayak.freemusic.data.collab.CollabCredentials
 import com.ihimanshunayak.freemusic.data.smb.SmbCoverFetcher
 import com.ihimanshunayak.freemusic.data.webdav.WebDavCoilAuth
 import com.ihimanshunayak.freemusic.data.canvas.SpotifyToken
@@ -21,6 +22,7 @@ import com.ihimanshunayak.freemusic.playback.OriginalVersion
 import com.ihimanshunayak.freemusic.data.innertube.Innertube
 import com.ihimanshunayak.freemusic.data.innertube.InnerTubeXResolver
 import com.ihimanshunayak.freemusic.data.listentogether.ListenTogether
+import com.ihimanshunayak.freemusic.data.playlist.PlaylistStore
 import com.ihimanshunayak.freemusic.data.scrobbling.LastFM
 import com.ihimanshunayak.freemusic.data.settings.AppSettings
 import com.ihimanshunayak.freemusic.data.settings.SearchHistory
@@ -92,6 +94,11 @@ class FreeMusicApplication : Application(), SingletonImageLoader.Factory {
         // by [Song.toMediaItem], so it has to be open before the restart
         // snapshot below is turned back into queue items.
         OriginalVersion.init(this)
+        // The public like / comment / view figures for a track, and the
+        // comments themselves. Kept on disk so a track opened yesterday still
+        // has its counts this morning — see EngagementRepository for why the
+        // response is large enough to be worth keeping.
+        com.ihimanshunayak.freemusic.data.engagement.EngagementRepository.init(this)
         // What's already saved to Downloads, so the song menu can say so
         // without a media-store query per row.
         Downloads.init(this)
@@ -101,6 +108,16 @@ class FreeMusicApplication : Application(), SingletonImageLoader.Factory {
         ListeningStats.init(this)
         // After AppSettings, whose switch decides whether half of it runs.
         ArtistFacts.init(this)
+        // The listener's own playlists. Nothing else in the app holds a copy,
+        // and nothing else in the app needs one — these are reachable without a
+        // session, so they are loaded eagerly with the rest of the stored state
+        // rather than on first use.
+        PlaylistStore.init(this)
+        // The credentials for shared playlists. Eager because every request to
+        // the playlist server needs one, and because these tokens are the only
+        // proof of access that will ever exist — the server keeps hashes and
+        // cannot reissue one, so they must be readable before anything asks.
+        CollabCredentials.init(this)
         // One cache directory can only be opened once per process, and
         // PlaybackService shares this one — so it's opened here, not there.
         AudioCache.init(this)

@@ -63,10 +63,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
 import com.ihimanshunayak.freemusic.data.listentogether.ServerConnectionState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -128,24 +131,40 @@ import com.ihimanshunayak.freemusic.data.model.SearchFilter
 import com.ihimanshunayak.freemusic.data.model.SearchResult
 import com.ihimanshunayak.freemusic.data.model.ShelfItem
 import com.ihimanshunayak.freemusic.data.model.Song
+import com.ihimanshunayak.freemusic.data.model.isByArtist
 import com.ihimanshunayak.freemusic.data.model.UiState
 import com.ihimanshunayak.freemusic.data.model.EntityType
 import com.ihimanshunayak.freemusic.data.model.SearchHistoryEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.ihimanshunayak.freemusic.data.model.durationMillis
+import com.ihimanshunayak.freemusic.data.collab.CollabApi
+import com.ihimanshunayak.freemusic.data.collab.CollabInvitePreview
+import com.ihimanshunayak.freemusic.data.collab.CollabPlaylistType
+import com.ihimanshunayak.freemusic.data.collab.CollabPlaylists
+import com.ihimanshunayak.freemusic.data.playlist.PlaylistStore
 import com.ihimanshunayak.freemusic.data.scrobbling.LastFM
 import com.ihimanshunayak.freemusic.data.settings.AppSettings
 import com.ihimanshunayak.freemusic.data.settings.LibrarySort
 import com.ihimanshunayak.freemusic.data.settings.ThemeMode
+import com.ihimanshunayak.freemusic.data.profile.rememberProfileStats
+import com.ihimanshunayak.freemusic.ui.components.AccountChannelDialog
 import com.ihimanshunayak.freemusic.ui.components.AccountProfileSelector
+import com.ihimanshunayak.freemusic.ui.components.EditProfileDialog
 import com.ihimanshunayak.freemusic.ui.screens.AccountAndScrobblingScreen
 import com.ihimanshunayak.freemusic.ui.screens.DiscordDialog
 import com.ihimanshunayak.freemusic.ui.screens.DiscordDialogHost
 import com.ihimanshunayak.freemusic.ui.screens.DiscordScreen
+import com.ihimanshunayak.freemusic.ui.screens.DevicePlaylistScreen
+import com.ihimanshunayak.freemusic.ui.screens.CollabPlaylistScreen
 import com.ihimanshunayak.freemusic.ui.screens.EqualizerScreen
 import com.ihimanshunayak.freemusic.ui.screens.HistoryScreen
+import com.ihimanshunayak.freemusic.ui.screens.JoinCollabPlaylistDialog
 import com.ihimanshunayak.freemusic.ui.screens.ListenTogetherScreen
+import com.ihimanshunayak.freemusic.ui.screens.NewCollabPlaylistDialog
+import com.ihimanshunayak.freemusic.ui.screens.NewDevicePlaylistDialog
+import com.ihimanshunayak.freemusic.ui.screens.NotificationFeed
+import com.ihimanshunayak.freemusic.ui.screens.NotificationsScreen
 import com.ihimanshunayak.freemusic.ui.screens.PartyServerEditor
 import com.ihimanshunayak.freemusic.ui.screens.SettingsScreen
 import com.ihimanshunayak.freemusic.ui.screens.SourceEditorAlert
@@ -233,7 +252,9 @@ import com.ihimanshunayak.freemusic.ui.icons.FreeMusicIcons
 import androidx.media3.common.Player
 import com.ihimanshunayak.freemusic.data.YtMusicRepository
 import com.ihimanshunayak.freemusic.ui.player.NowPlayingScreen
+import com.ihimanshunayak.freemusic.ui.player.rememberEngagement
 import com.ihimanshunayak.freemusic.ui.screens.DetailScreen
+import com.ihimanshunayak.freemusic.ui.screens.ArtistLibrarySong
 import com.ihimanshunayak.freemusic.ui.screens.ExploreScreen
 import com.ihimanshunayak.freemusic.ui.screens.LocalMusicScreen
 import com.ihimanshunayak.freemusic.ui.screens.HomeScreen
@@ -248,6 +269,7 @@ import com.ihimanshunayak.freemusic.ui.replay.ReplayShareSheet
 import com.ihimanshunayak.freemusic.ui.replay.ReplayStories
 import com.ihimanshunayak.freemusic.ui.replay.ReplayStoryPage
 import com.ihimanshunayak.freemusic.ui.replay.rememberReplayState
+import com.ihimanshunayak.freemusic.ui.theme.BrandLime
 import com.ihimanshunayak.freemusic.ui.theme.FreeMusicTheme
 import com.ihimanshunayak.freemusic.ui.theme.rememberArtworkPalette
 import com.ihimanshunayak.freemusic.ui.theme.SystemBarIcons
@@ -469,6 +491,15 @@ private fun FreeMusicApp(
     var confirmJioSaavn by remember { mutableStateOf(false) }
     var editingPartyServer by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    /**
+     * Whether the notification page is open.
+     *
+     * Its list is composed from state the app already holds — an available
+     * update, transfers in flight, the newest releases — rather than fetched,
+     * so unlike the other pushed pages there is nothing to load on open and no
+     * failure state to recover from.
+     */
+    var showNotifications by remember { mutableStateOf(false) }
     // A Library shelf's "Show all" — the shelf it was opened from, so its own
     // cards can be laid out again as a full-screen grid. See [LibraryGridPage].
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
@@ -478,8 +509,19 @@ private fun FreeMusicApp(
     var showAppLanguage by remember { mutableStateOf(false) }
     var showTranslationLanguage by remember { mutableStateOf(false) }
     var showAccountSelector by remember { mutableStateOf(false) }
+    /**
+     * The "Listen as" channel picker over the profile page.
+     *
+     * A separate flag from [showAccountSelector] because the two pick
+     * different things: the account selector switches between *Google
+     * accounts* on the device, while this one switches between the
+     * *YouTube channels* a single account acts as.
+     */
+    var showAccountChannels by remember { mutableStateOf(false) }
     var showListenBrainzLogin by remember { mutableStateOf(false) }
     var showLastfmLogin by remember { mutableStateOf(false) }
+    /** Whether the "Edit profile" sheet over the profile hero is open. */
+    var showEditProfile by remember { mutableStateOf(false) }
     var showWebDavEditor by remember { mutableStateOf(false) }
     var showSmbEditor by remember { mutableStateOf(false) }
     /**
@@ -526,6 +568,13 @@ private fun FreeMusicApp(
     // The picker opened from the Library tab, where there is no track and
     // creating the playlist is the whole errand.
     var creatingPlaylist by remember { mutableStateOf(false) }
+    // The shared-playlist counterpart, kept apart from the device one because
+    // the two dialogs differ: this one can fail (no server, limit reached), so
+    // it owns a busy state and an error line, and closing the device dialog must
+    // not close this one.
+    var creatingCollabPlaylist by remember { mutableStateOf(false) }
+    var collabCreating by remember { mutableStateOf(false) }
+    var collabCreateError by remember { mutableStateOf<String?>(null) }
     // Which album or playlist the collection menu is open on, or null when it
     // is shut. One slot for every surface that can open it — the shelves on
     // three tabs, the search rows, the artist page's carousels, the release
@@ -555,6 +604,13 @@ private fun FreeMusicApp(
     // The modal player owns light status glyphs and its own contrast scrim.
     // Every other surface follows the theme; Replay's page and stories remain
     // dark artwork either way.
+    //
+    // Home's header picture is not an exception even though it is the one page
+    // whose top band is a photograph: the header draws its own scrim in the
+    // theme's background colour, so a bright picture is lifted and a dark one
+    // is left alone — the same direction these glyphs are already heading. The
+    // theme is therefore still the right thing to read here, and reading the
+    // artwork's luminance instead would only disagree with the scrim above it.
     SystemBarIcons(dark = !darkTheme && !showNowPlaying && !showReplay && replayStory == null)
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -591,8 +647,16 @@ private fun FreeMusicApp(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
+    val incomingPlaylistInvite by JamInviteLink.pendingPlaylist.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
+    // Held while the preview is fetched and shown, so a sign-in round trip
+    // returns to the invitation it started from rather than losing it.
+    var pendingCollabInvite by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCollabInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
+    var collabInvitePreview by remember { mutableStateOf<CollabInvitePreview?>(null) }
+    var collabInviteBusy by remember { mutableStateOf(false) }
+    var collabInviteError by remember { mutableStateOf<String?>(null) }
 
     // An invite is navigation and an action: reveal the Jam settings page now,
     // then let that page join once an account is available. Keeping the code
@@ -623,12 +687,98 @@ private fun FreeMusicApp(
             showListenTogether = true
         }
     }
+
+    // A shared-playlist invitation is navigation *and* a question: the preview
+    // says who invited you and to what, and joining is a decision only the
+    // recipient can make. Held rather than joined outright because a link that
+    // silently adds somebody to somebody else's list is a link that can be sent
+    // as a prank.
+    LaunchedEffect(incomingPlaylistInvite) {
+        val invite = incomingPlaylistInvite ?: return@LaunchedEffect
+        pendingCollabInvite = invite.token
+        pendingCollabInviteServer = invite.serverUrl
+        collabInviteError = null
+        collabInvitePreview = null
+        JamInviteLink.handledPlaylist()
+    }
+    // Fetched here rather than in the dialog so a sign-in round trip — which
+    // tears the dialog down — does not lose the invitation. The dialog is a
+    // question about a playlist; this is the answer.
+    LaunchedEffect(pendingCollabInvite, signedIn) {
+        val token = pendingCollabInvite ?: return@LaunchedEffect
+        if (!signedIn) return@LaunchedEffect
+        collabInviteBusy = true
+        collabInviteError = null
+        val preview = CollabPlaylists.previewInvite(token)
+        collabInviteBusy = false
+        if (preview == null) {
+            collabInviteError = CollabPlaylists.state.value.error
+        } else {
+            collabInvitePreview = preview
+        }
+    }
     val account by viewModel.account.collectAsStateWithLifecycle()
+    // The avatar the profile wears. Read here rather than inside the page so
+    // the chrome can decide whether the profile is artwork-led before the
+    // page itself is composed.
+    val avatarOverrideUri by AppSettings.avatarOverrideUri.collectAsStateWithLifecycle()
+    val profileAvatarUrl = avatarOverrideUri.ifBlank { account?.thumbnailUrl.orEmpty() }
     val selectedChannelName by viewModel.selectedChannelName.collectAsStateWithLifecycle()
+    // The channel list behind "Listen as". Read here so the picker opens
+    // with whatever the view model already has and refills itself if the
+    // list was empty when the row was tapped.
+    val accountChannels by viewModel.channels.collectAsStateWithLifecycle()
+    val accountChannelsLoading by viewModel.channelsLoading.collectAsStateWithLifecycle()
+    val selectedChannelKey by viewModel.selectedChannelKey.collectAsStateWithLifecycle()
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
+    val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
+    val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
+    val homeChipShelves by viewModel.homeChipShelves.collectAsStateWithLifecycle()
+    // The picture behind Home, already resolved against the selected filter: a
+    // chip that has its own picture wins, and the unfiltered feed's stands in
+    // while the new one is still in flight. Read here rather than inside the
+    // screen because the app's chrome has to agree with it about what the top
+    // of the page is made of.
+    val homeBackgroundUrl by viewModel.homeBackgroundUrl.collectAsStateWithLifecycle()
+    val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
+    val activeUploads by com.ihimanshunayak.freemusic.data.webdav.WebDavUploads.active.collectAsStateWithLifecycle()
+    val savedDownloadMetadata by Downloads.savedMetadata.collectAsStateWithLifecycle()
+    val notificationsSeenVersion by AppSettings.notificationsSeenVersion.collectAsStateWithLifecycle()
+    // The newest-releases shelf the feed carried, if it carried one — reused as
+    // a notification source rather than re-fetched, since the page already has it.
+    val newReleasesShelf = remember(homeState) {
+        (homeState as? UiState.Success)?.data?.firstOrNull {
+            it.title.contains("new release", ignoreCase = true)
+        }
+    }
+    // Recomposed from live state rather than cached: every input is a
+    // StateFlow, so the list is never stale and never needs a refresh.
+    val notifications = remember(updateNotice, activeDownloads, activeUploads, savedDownloadMetadata, newReleasesShelf) {
+        NotificationFeed.build(
+            context = context,
+            update = updateNotice,
+            downloads = activeDownloads,
+            titles = savedDownloadMetadata.mapValues { it.value.title },
+            uploads = activeUploads,
+            newReleases = newReleasesShelf,
+        )
+    }
+    // Unread is a property of the list, not of a row: the only genuinely new
+    // thing the app can report is an update it has not been told about before.
+    val notificationsUnread = updateNotice != null && updateNotice.version != notificationsSeenVersion
+    // The speed dial is drawn from the Recents shelf, so it is that shelf's
+    // own list rather than a second query — the tracks are already fetched, and
+    // asking for them again would be a second answer to the same question.
+    val speedDialItems = remember(homeState) {
+        (homeState as? UiState.Success)?.data
+            ?.firstOrNull { it.title.equals("Recents", ignoreCase = true) }
+            ?.items
+            ?.filter { it.videoId != null || it.browseId != null }
+            .orEmpty()
+    }
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
@@ -657,12 +807,20 @@ private fun FreeMusicApp(
     val songSort = detail?.browseId?.let { detailSongSorts[it] } ?: SongSort.DEFAULT
     var songSortMenuOpen by remember { mutableStateOf(false) }
     val likeStatuses by viewModel.likeStatuses.collectAsStateWithLifecycle()
+    // Which tracks the listener has saved to their library, for the player's
+    // Save chip. Held here rather than read from the library itself because
+    // the library is a slow page-load and the chip only needs one flag.
+    val savedTracks by viewModel.savedTracks.collectAsStateWithLifecycle()
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
     val pinnedToOriginal by OriginalVersion.pinned.collectAsStateWithLifecycle()
     val qualityUpgradesInFlight by NerdStats.racingLossless.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
+    val artistPlaylistMemberships by viewModel.artistPlaylistMemberships.collectAsStateWithLifecycle()
+    val artistPlaylistMembershipsLoading by viewModel.artistPlaylistMembershipsLoading.collectAsStateWithLifecycle()
+    val artistPlaylistExtraSongs by viewModel.artistPlaylistExtraSongs.collectAsStateWithLifecycle()
+    val likedLibrarySongs by viewModel.likedLibrarySongs.collectAsStateWithLifecycle()
 
     // Settings has no tab of its own — it sits on top of whatever tab was
     // selected. A pushed album/artist page (from the player, search, etc.)
@@ -692,6 +850,81 @@ private fun FreeMusicApp(
     val downloadedPlaylists = remember(savedCollections, savedDownloads) {
         Downloads.savedPlaylists()
     }
+    // The playlists this device holds — see [PlaylistStore]. Collected rather
+    // than remembered because the store publishes to a [StateFlow] and is the
+    // only writer: a rename or a drag lands here without anything having to ask
+    // for it, which is what lets a page read the same list the Library shelf is
+    // drawing.
+    val localPlaylists by PlaylistStore.playlists.collectAsStateWithLifecycle()
+    val artistSongs = if (detail?.type == BrowseType.ARTIST) {
+        (detail.songs as? UiState.Success)?.data.orEmpty()
+    } else {
+        emptyList()
+    }
+    val artistBrowseId = detail?.browseId.orEmpty()
+    val artistName = detail?.title.orEmpty()
+    val artistCandidates = remember(
+        detail?.type, artistSongs, artistBrowseId, artistName, likedLibrarySongs,
+        localPlaylists, artistPlaylistExtraSongs,
+    ) {
+        if (detail?.type != BrowseType.ARTIST) emptyList() else buildList {
+            addAll(artistSongs)
+            addAll(likedLibrarySongs.filter { it.isByArtist(artistBrowseId, artistName) })
+            localPlaylists.forEach { playlist ->
+                addAll(playlist.asSongs().filter { it.isByArtist(artistBrowseId, artistName) })
+            }
+            addAll(artistPlaylistExtraSongs)
+        }.distinctBy { it.videoId }
+    }
+    val artistLibrarySongs = remember(
+        artistCandidates,
+        likeStatuses,
+        artistPlaylistMemberships,
+        localPlaylists,
+    ) {
+        artistCandidates.mapNotNull { song ->
+            val playlistNames = buildList {
+                addAll(artistPlaylistMemberships[song.videoId].orEmpty())
+                localPlaylists.filter { it.contains(song.videoId) }.forEach { add(it.name) }
+            }.distinct()
+            val liked = likeStatuses[song.videoId] == LikeStatus.LIKE
+            if (liked || playlistNames.isNotEmpty()) {
+                ArtistLibrarySong(song = song, liked = liked, playlistNames = playlistNames)
+            } else {
+                null
+            }
+        }
+    }
+    LaunchedEffect(detail?.type, artistBrowseId, signedIn) {
+        if (detail?.type == BrowseType.ARTIST && signedIn) viewModel.loadPlaylists()
+    }
+    LaunchedEffect(detail?.type, artistBrowseId, artistName, artistSongs.map { it.videoId }, playlists, playlistsLoading, signedIn) {
+        if (detail?.type != BrowseType.ARTIST) {
+            viewModel.clearArtistPlaylistMemberships()
+        } else if (playlistsLoading) {
+            viewModel.clearArtistPlaylistMemberships()
+        } else if (signedIn) {
+            viewModel.loadArtistPlaylistMemberships(artistBrowseId, artistName, artistSongs, playlists)
+        } else {
+            viewModel.clearArtistPlaylistMemberships()
+        }
+    }
+    // Whether the store has anywhere to write. False only when a write has
+    // actually failed, which is worth saying once on the page that makes them
+    // rather than discovering one playlist at a time — see [PlaylistStore.writable].
+    val playlistsWritable by PlaylistStore.writable.collectAsStateWithLifecycle()
+    // The shared playlists this device holds a credential for. Collected rather
+    // than asked for once, and refreshed on the library's pull-to-refresh, so a
+    // playlist somebody else created and shared arrives without a relaunch.
+    val collabState by CollabPlaylists.state.collectAsStateWithLifecycle()
+    LaunchedEffect(signedIn) {
+        if (signedIn) CollabPlaylists.refresh()
+    }
+    var namingPlaylist by remember { mutableStateOf(false) }
+    // Creating a playlist is the one thing on either of those surfaces that has
+    // nothing to hand it a song, so the sheet opens empty and the page it lands
+    // on is the new list's own.
+    val newLocalPlaylist: () -> Unit = { namingPlaylist = true }
     // What a browse id is recorded under in Downloads.collections, when it names
     // a release downloaded whole — see BrowseTarget.downloadId. A downloaded
     // playlist's own page and its card both carry the id under the
@@ -848,6 +1081,7 @@ private fun FreeMusicApp(
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
+    val notificationsListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
     val searchListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
@@ -931,6 +1165,12 @@ private fun FreeMusicApp(
     val libraryLabel = stringResource(R.string.library)
     val searchLabel = stringResource(R.string.search)
     val historyLabel = stringResource(R.string.history)
+    // Hoisted for the same reason as [historyLabel]: the notifications page
+    // reads it inside a non-composable click lambda.
+    val notificationsLabel = stringResource(R.string.notifications)
+    // Hoisted for the same reason as [notificationsLabel]: the speed-dial tiles
+    // read it inside a non-composable click lambda.
+    val speedDialLabel = stringResource(R.string.speed_dial)
     val replayLabel = stringResource(R.string.replay)
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
@@ -1631,6 +1871,9 @@ private fun FreeMusicApp(
                 title = item.title,
                 artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
+                // The catalogue tally the card carried, so the track opened
+                // from a card keeps the figure the card showed.
+                globalPlayCount = item.playCount,
             )
         }
     }
@@ -1924,6 +2167,12 @@ private fun FreeMusicApp(
     // to the theme's background anyway, which is exactly right there.
     val detailPalette = rememberArtworkPalette(detail?.thumbnailUrl)
 
+    // The profile page wears the avatar's own colours, washed across the top
+    // of the page. The same palette is read here so the chrome's fades match
+    // the wash the page paints — a fade in the theme's grey against a warm
+    // avatar wash reads as a seam across the top of the screen.
+    val profilePalette = rememberArtworkPalette(profileAvatarUrl.takeIf { it.isNotBlank() })
+
     // One set of numbers for the cards, the page, the stories and the shared
     // picture, so they cannot disagree. Read while any of them is on screen —
     // which includes the Library tab, since the cards live at the top of it.
@@ -1932,7 +2181,9 @@ private fun FreeMusicApp(
         (selectedTab == TAB_LIBRARY && detail == null && !showSettings)
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
     val replayCards = remember(replay.summary) {
-        replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
+        replay.summary?.takeUnless { it.isEmpty }?.cards(context)
+            ?.filterNot { it.page == ReplayStoryPage.MINUTES }
+            .orEmpty()
     }
 
     // ---- The track in the player ----
@@ -2069,6 +2320,24 @@ private fun FreeMusicApp(
             signedIn = signedIn,
             likeStatus = likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT,
             onToggleLike = { viewModel.toggleLike(song.videoId) },
+            // The engagement row above the scrubber — YouTube Music's own
+            // rating, comment, save, share, download and mix controls.
+            engagement = rememberEngagement(displayedSong.videoId),
+            trackSaved = savedTracks[song.videoId] == true,
+            onToggleDislike = { viewModel.toggleDislike(song.videoId) },
+            onToggleSave = { viewModel.toggleSave(song.videoId) },
+            onShareTrack = {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "https://music.youtube.com/watch?v=${song.videoId}",
+                    )
+                }
+                context.startActivity(Intent.createChooser(sendIntent, song.title))
+            },
+            onDownloadTrack = { downloadSong(song) },
+            onStartMix = { startRadio(song) },
             // The service owns both the queue and the Shuffle state. Keeping
             // the toggle on that side prevents the UI from changing the icon
             // before its asynchronous reorder command has actually landed.
@@ -2200,6 +2469,19 @@ private fun FreeMusicApp(
                 showSettings = true
                 showListenTogether = true
             },
+            onOpenEqualizer = {
+                showNowPlaying = false
+                showDiscord = false
+                showHistory = false
+                showNotifications = false
+                libraryShowAll = null
+                showAccountScrobbling = false
+                showSources = false
+                showListenTogether = false
+                showReplay = false
+                showSettings = true
+                showEqualizer = true
+            },
             onClearQueue = {
                 // Keep what's playing and context/autoplay; drop user-queued tracks.
                 controller?.let { c ->
@@ -2271,6 +2553,7 @@ private fun FreeMusicApp(
         BackHandler(enabled = editingSource != null) { editingSource = null }
         BackHandler(enabled = editingPartyServer) { editingPartyServer = false }
         BackHandler(enabled = showHistory) { showHistory = false }
+        BackHandler(enabled = showNotifications) { showNotifications = false }
         // Disabled while a detail page is open over the grid: that one's own
         // BackHandler below has to close first, or back would skip past it
         // straight to Library. See [onLibraryItemClick].
@@ -2288,6 +2571,7 @@ private fun FreeMusicApp(
                     targetState = when {
                         showDiscord -> "discord"
                         showHistory -> "history"
+                        showNotifications -> "notifications"
                         // `&& detail == null`: a card opened from the grid
                         // stacks a detail page over it exactly as one opened
                         // from the Library tab does — see
@@ -2383,7 +2667,35 @@ private fun FreeMusicApp(
                     val held = remember(key) { mutableStateOf(live) }
                     if (live != null) held.value = live
                     val page = held.value
-                    if (key == "history") {
+                    if (key == "notifications") {
+                        NotificationsScreen(
+                            entries = notifications,
+                            listState = notificationsListState,
+                            onOpen = { entry ->
+                                when {
+                                    entry.browseId != null -> viewModel.openDetail(
+                                        browseId = entry.browseId,
+                                        title = entry.title,
+                                        subtitle = entry.subtitle,
+                                        thumbnailUrl = entry.thumbnailUrl,
+                                    )
+                                    entry.videoId != null -> playRadio(
+                                        Song(
+                                            videoId = entry.videoId,
+                                            title = entry.title,
+                                            artist = entry.subtitle,
+                                            thumbnailUrl = entry.thumbnailUrl,
+                                        ),
+                                        QueueSource(
+                                            notificationsLabel,
+                                            PlaybackSourceType.HOME,
+                                        ),
+                                    )
+                                }
+                            },
+                            contentPadding = listPadding,
+                        )
+                    } else if (key == "history") {
                         HistoryScreen(
                             state = historyState,
                             listState = historyListState,
@@ -2455,20 +2767,68 @@ private fun FreeMusicApp(
                             signedIn = signedIn,
                             account = account,
                             channelName = selectedChannelName,
+                            currentTrackTitle = player.song?.title,
                             onSignIn = {
                                 showAccountScrobbling = false
                                 showSettings = false
                                 webSession = WebSessionMode.SIGN_IN
                             },
                             onSwitchChannel = {
+                                // "Listen as" is the YouTube channel
+                                // picker for the account that is signed
+                                // in — not the Google account picker.
+                                // It used to open the account selector,
+                                // which lists accounts on the device and
+                                // could not name a single channel, so the
+                                // row's subtitle ("the channel you listen
+                                // as") could never be changed from here.
                                 viewModel.loadChannels()
+                                showAccountChannels = true
+                            },
+                            onSwitchGoogleAccount = {
+                                // The other half of "Listen as": the Google
+                                // account on the device, which the channel
+                                // picker sits inside. It has its own row so
+                                // the two never get confused for one
+                                // another.
                                 showAccountSelector = true
                             },
                             onSignOut = { viewModel.signOut() },
                             onOpenListenBrainzLogin = { showListenBrainzLogin = true },
                             onOpenLastfmLogin = { showLastfmLogin = true },
                             onOpenDiscord = { showDiscord = true },
+                            stats = rememberProfileStats(signedIn = signedIn),
+                            onEditProfile = { showEditProfile = true },
                             contentPadding = listPadding,
+                            onOpenNotifications = { showNotifications = true },
+                            onOpenSettings = {
+                                // Settings sits BELOW the account page in
+                                // AnimatedContent's priority order, so leaving
+                                // `showAccountScrobbling` set would keep the
+                                // profile as the visible target and the tap
+                                // would do nothing. The mirror of the
+                                // Settings -> Account route below, which
+                                // clears `showSettings` on its way out.
+                                showAccountScrobbling = false
+                                showSettings = true
+                            },
+                            // A track on the profile's own chart is one the
+                            // user already knows they like, so a tap starts a
+                            // station off it rather than queueing the chart —
+                            // the same reading [playRadio] makes of a search
+                            // hit and of a Replay chart row.
+                            onPlayTopSong = { top ->
+                                playRadio(
+                                    Song(
+                                        videoId = top.videoId,
+                                        title = top.title,
+                                        artist = top.artist,
+                                        thumbnailUrl = top.artworkUrl,
+                                    ),
+                                    QueueSource(replayLabel, PlaybackSourceType.REPLAY),
+                                )
+                            },
+                            onOpenReplay = { showReplay = true },
                         )
                     } else if (key == "sources") {
                         SourcesScreen(
@@ -2508,11 +2868,25 @@ private fun FreeMusicApp(
                             },
                             onSignOut = { viewModel.signOut() },
                             onAccountScrobbling = {
-                                // Clear any higher-priority overlays that could mask
-                                // this destination in AnimatedContent's target-state order.
+                                // This route sits below Discord, History, Notifications
+                                // and the Library "show all" overlay in AnimatedContent's
+                                // priority order. Clear any stale overlay state first so
+                                // the account destination can become the visible target,
+                                // and tear Settings down with it so AnimatedContent is
+                                // only ever hosting one screen at a time. Without the
+                                // `showSettings = false` line, AnimatedContent keeps the
+                                // Settings composable in the slot while targetState flips
+                                // to "account_scrobbling" and the two compete for the
+                                // same frame during the 180 ms crossfade — the visible
+                                // symptom is the Account screen never landing cleanly.
                                 showDiscord = false
                                 showHistory = false
+                                showNotifications = false
                                 libraryShowAll = null
+                                showSources = false
+                                showListenTogether = false
+                                showEqualizer = false
+                                showSettings = false
                                 showAccountScrobbling = true
                             },
                             onEqualizer = { showEqualizer = true },
@@ -2527,6 +2901,36 @@ private fun FreeMusicApp(
                             onListenTogether = { showListenTogether = true },
                             onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                             onAppLanguage = { showAppLanguage = true },
+                            onCheckForUpdates = {
+                                // The launch-time check is silent and runs once,
+                                // so this is the only way a user can ask again —
+                                // and the only way they learn whether the check
+                                // itself worked. The dialog opens on the update
+                                // when there is one; the toast covers the
+                                // other two answers, since "nothing new" and
+                                // "couldn't reach GitHub" have no dialog.
+                                scope.launch {
+                                    when (viewModel.checkForUpdates()) {
+                                        AppUpdateChecker.CheckOutcome.UpdateAvailable -> {
+                                            showUpdateDialog = true
+                                        }
+                                        AppUpdateChecker.CheckOutcome.UpToDate -> {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.update_check_up_to_date),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        AppUpdateChecker.CheckOutcome.Failed -> {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.update_check_failed),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            },
                             contentPadding = listPadding,
                         )
                     } else if (page != null && page.browseId.isDeviceFolder()) {
@@ -2614,6 +3018,86 @@ private fun FreeMusicApp(
                             },
                             contentPadding = listPadding,
                         )
+                    } else if (page != null && page.browseId.isCollabPlaylist()) {
+                        // A playlist on the server, which several people may be
+                        // editing right now. Dispatched before the device
+                        // branch because the two prefixes are checked by
+                        // different helpers and a shared page must never be
+                        // handed a device id.
+                        CollabPlaylistScreen(
+                            playlistId = CollabPlaylists.idOf(page.browseId).orEmpty(),
+                            currentSong = player.song,
+                            isPlaying = player.isPlaying,
+                            listState = detailListState,
+                            onSongClick = { songs, index ->
+                                playFrom(
+                                    songs,
+                                    index,
+                                    QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId),
+                                )
+                            },
+                            onSongLongPress = openSongMenu,
+                            onSongSwipe = onSongSwipe,
+                            onShuffle = { songs ->
+                                QueueShuffle.enableForNextQueue()
+                                playFrom(
+                                    songs,
+                                    songs.indices.random(),
+                                    QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId),
+                                )
+                            },
+                            onBack = { viewModel.closeDetail() },
+                            contentPadding = listPadding,
+                        )
+                    } else if (page != null && page.browseId.isDevicePlaylist()) {
+                        // One of the listener's own playlists. Only ever reached
+                        // on the device it was built on: the tracks are local
+                        // list entries, and there is no server anywhere holding
+                        // a copy to fetch them back from.
+                        DevicePlaylistScreen(
+                            playlistId = PlaylistStore.idOf(page.browseId).orEmpty(),
+                            currentSong = player.song,
+                            isPlaying = player.isPlaying,
+                            listState = detailListState,
+                            onSongClick = { songs, index ->
+                                playFrom(
+                                    songs,
+                                    index,
+                                    QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId),
+                                )
+                            },
+                            onSongLongPress = openSongMenu,
+                            onSongSwipe = onSongSwipe,
+                            onShuffle = { songs ->
+                                QueueShuffle.enableForNextQueue()
+                                playFrom(
+                                    songs,
+                                    songs.indices.random(),
+                                    QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId),
+                                )
+                            },
+                            onRename = { name ->
+                                PlaylistStore.idOf(page.browseId)?.let { id ->
+                                    scope.launch {
+                                        viewModel.renameLocalPlaylist(id, name).onSuccess { renamed ->
+                                            if (renamed) {
+                                                viewModel.retitleDetail(page.browseId, name.trim())
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onDelete = {
+                                PlaylistStore.idOf(page.browseId)?.let { id ->
+                                    scope.launch {
+                                        viewModel.deleteLocalPlaylist(id).onSuccess {
+                                            viewModel.closeDetail()
+                                        }
+                                    }
+                                }
+                            },
+                            contentPadding = listPadding,
+                        )
                     } else if (page != null) {
                         // An album page's rows carry no album name of their own — the
                         // release is billed once, in the header the rows hang under — so
@@ -2630,6 +3114,8 @@ private fun FreeMusicApp(
                         }
                         DetailScreen(
                             page = page,
+                            artistLibrarySongs = artistLibrarySongs,
+                            artistLibraryMembershipsLoading = artistPlaylistMembershipsLoading,
                             currentSong = player.song,
                             isPlaying = player.isPlaying,
                             listState = detailListState,
@@ -2740,6 +3226,28 @@ private fun FreeMusicApp(
                             onLoadMore = viewModel::loadMoreHome,
                             loadingMore = homeLoadingMore,
                             recentlyPlayedLoading = homeRecentlyPlayedLoading,
+                            chips = homeChips,
+                            selectedChip = selectedHomeChip,
+                            onChipClick = viewModel::selectHomeChip,
+                            chipShelves = homeChipShelves,
+                            onChipRetry = viewModel::retryHomeChip,
+                            speedDial = speedDialItems,
+                            onSpeedDialClick = { item ->
+                                val song = shelfSong(item)
+                                when {
+                                    song != null -> playRadio(
+                                        song,
+                                        QueueSource(speedDialLabel, PlaybackSourceType.HOME),
+                                    )
+                                    item.browseId != null -> viewModel.openDetail(
+                                        browseId = item.browseId,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        thumbnailUrl = item.thumbnailUrl,
+                                    )
+                                }
+                            },
+                            backgroundUrl = homeBackgroundUrl,
                         )
                         TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                             MoodGenrePlaylistsScreen(
@@ -2754,6 +3262,7 @@ private fun FreeMusicApp(
                                                 title = item.title,
                                                 artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                                                 thumbnailUrl = item.thumbnailUrl,
+                                                globalPlayCount = item.playCount,
                                             ),
                                             QueueSource(
                                                 category.title,
@@ -2931,6 +3440,13 @@ private fun FreeMusicApp(
                             pullState = libraryPull,
                             contentPadding = listPadding,
                             downloadedPlaylists = downloadedPlaylists,
+                            devicePlaylists = localPlaylists,
+                            onCreatePlaylist = newLocalPlaylist,
+                            playlistsWritable = playlistsWritable,
+                            collabSummaries = collabState.summaries,
+                            onCreateCollabPlaylist = { creatingCollabPlaylist = true },
+                            collabOffline = collabState.offline,
+                            collabDurable = collabState.durable,
                         )
                     }
                 }
@@ -2949,25 +3465,75 @@ private fun FreeMusicApp(
                     !(libraryShowAll != null && detail == null) &&
                     !showAccountScrobbling && !showSources && !showListenTogether &&
                     !showEqualizer && !showSettings
-                val chromePageColor = if (isDetailVisible) {
-                    detailPalette.background
-                } else {
-                    MaterialTheme.colorScheme.background
+                // Home becomes artwork-led the moment the server gives it a
+                // picture, and stops being so the moment the filter it belongs
+                // to changes to one that has none. Every rule below that already
+                // treats a detail page differently applies here for the same
+                // reason: the page is painting its own full-bleed header, so the
+                // chrome has to get out of its way rather than lay its own
+                // colour over the top of it.
+                val isHomeArtworkPage = selectedTab == TAB_HOME && homeBackgroundUrl != null &&
+                    detail == null && libraryShowAll == null && selectedMoodGenre == null &&
+                    !showDiscord && !showHistory && !showNotifications && !showSettings &&
+                    !showAccountScrobbling && !showSources && !showListenTogether &&
+                    !showEqualizer && !showReplay
+                // Explore wears a header picture of its own, the way Home does,
+                // and for the same reason it needs the same exception: the
+                // upside-down fade across the top of the screen is a solid band
+                // of the page's colour, and the Explore page's picture is at
+                // the very top of the page by design — so keeping it would paint
+                // the one thing the page just fetched straight back out.
+                //
+                // The picture only counts as "up" once the deck has told the
+                // page what it is showing, because until then the page has
+                // nothing to wear.
+                val isExploreArtworkPage = selectedTab == TAB_EXPLORE &&
+                    exploreState is UiState.Success &&
+                    detail == null && libraryShowAll == null && selectedMoodGenre == null &&
+                    !showDiscord && !showHistory && !showNotifications && !showSettings &&
+                    !showAccountScrobbling && !showSources && !showListenTogether &&
+                    !showEqualizer && !showReplay
+                // The profile wears the avatar's own colours, washed across the
+                // top of the page, so it needs the same exception Home and
+                // Explore get: the upside-down top fade is a solid band of
+                // the page's colour and would paint the wash straight back
+                // out. It only counts as artwork-led once there is an avatar
+                // to wash with.
+                val isProfileArtworkPage = showAccountScrobbling &&
+                    profileAvatarUrl.isNotBlank() &&
+                    detail == null && libraryShowAll == null && selectedMoodGenre == null &&
+                    !showDiscord && !showHistory && !showNotifications && !showSettings &&
+                    !showSources && !showListenTogether && !showEqualizer && !showReplay
+                val chromePageColor = when {
+                    isDetailVisible -> detailPalette.background
+                    isProfileArtworkPage -> profilePalette.background
+                    else -> MaterialTheme.colorScheme.background
                 }
                 // This is the bottom floor itself turned upside down, not a
                 // separately maintained approximation. Both edges therefore
                 // share the same curve, height and page-aware colour — including
                 // the white theme background in light mode.
-                BottomFadeScrim(
-                    pageColor = chromePageColor,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .rotate(180f),
-                )
+                //
+                // Left off while Home or Explore is artwork-led. Upside down it is a
+                // solid band across the top of the screen, and both of those
+                // pictures sit at the very top of the page by design — so keeping
+                // it would paint the one thing the page just fetched straight
+                // back out. The contrast it would have provided is provided
+                // instead by the scrim the header draws over its own top band.
+                if (!isHomeArtworkPage && !isExploreArtworkPage && !isProfileArtworkPage) {
+                    BottomFadeScrim(
+                        pageColor = chromePageColor,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .rotate(180f),
+                    )
+                }
 
                 // With Liquid Glass enabled, every page uses separated floating
                 // controls and therefore has no full-width pane underneath.
-                if (!glassActive && !isReplayVisible && !isDetailVisible) {
+                if (!glassActive && !isReplayVisible && !isDetailVisible &&
+                    !isHomeArtworkPage && !isExploreArtworkPage && !isProfileArtworkPage
+                ) {
                     TopBarBlur(
                         hazeState = hazeState,
                         modifier = Modifier.align(Alignment.TopCenter),
@@ -2978,8 +3544,9 @@ private fun FreeMusicApp(
                     title = when {
                         showDiscord -> "Discord"
                         showHistory -> stringResource(R.string.history)
+                        showNotifications -> stringResource(R.string.notifications)
                         libraryShowAll != null && detail == null -> libraryShowAll?.title.orEmpty()
-                        showAccountScrobbling -> stringResource(R.string.account_scrobbling)
+                        showAccountScrobbling -> stringResource(R.string.profile_title)
                         showSources -> stringResource(R.string.sources)
                         showListenTogether -> stringResource(R.string.listen_together)
                         showEqualizer -> stringResource(R.string.equalizer)
@@ -2992,7 +3559,8 @@ private fun FreeMusicApp(
                             if (it.label == "Play") stringResource(R.string.listen_now) else it.label
                         }
                     },
-                    transparentBackdrop = glassActive || isReplayVisible || isDetailVisible,
+                    transparentBackdrop = glassActive || isReplayVisible || isDetailVisible ||
+                        isHomeArtworkPage || isExploreArtworkPage || isProfileArtworkPage,
                     artworkPageChrome = isReplayVisible || isDetailVisible,
                     backButtonHazeState = hazeState,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
@@ -3001,7 +3569,7 @@ private fun FreeMusicApp(
                     scrolled = when {
                         showSettings || showAccountScrobbling || showSources || showListenTogether ||
                             showEqualizer ||
-                            showDiscord || showHistory ||
+                            showDiscord || showHistory || showNotifications ||
                             (libraryShowAll != null && detail == null) ||
                             (detail != null && detailActiveShelf != null) ||
                             selectedMoodGenre != null -> true
@@ -3016,6 +3584,7 @@ private fun FreeMusicApp(
                     onBack = when {
                         showDiscord -> ({ showDiscord = false })
                         showHistory -> ({ showHistory = false })
+                        showNotifications -> ({ showNotifications = false })
                         libraryShowAll != null && detail == null -> ({ libraryShowAll = null })
                         showAccountScrobbling -> ({ showAccountScrobbling = false })
                         showSources -> ({ showSources = false })
@@ -3030,6 +3599,65 @@ private fun FreeMusicApp(
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                     actions = {
+                        // Profile page gets a bell-with-badge + gear icon row
+                        // on the right side of the top bar, matching the iOS
+                        // reference design. Both are passed as the same hooks
+                        // the Profile screen's own action buttons fire — so
+                        // tapping here is identical to tapping the icons
+                        // inside the page.
+                        if (showAccountScrobbling) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            ) {
+                                Box {
+                                    IconButton(onClick = {
+                                        showNotifications = true
+                                        // Opening the list is the acknowledgement:
+                                        // there is no separate mark-read gesture.
+                                        updateNotice?.let { AppSettings.markNotificationsSeen(it.version) }
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = if (notificationsUnread) {
+                                                stringResource(R.string.notifications_unread, notifications.size)
+                                            } else {
+                                                stringResource(R.string.profile_notifications_cd)
+                                            },
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    // The dot reflects the real list, not a
+                                    // fixed number: a badge that always says
+                                    // "5" is a decoration, and a decoration that
+                                    // lies about unread work is worse than none.
+                                    if (notificationsUnread) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 6.dp, end = 6.dp)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(BrandLime),
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    // Same reason as the page's own Settings
+                                    // row: the account page outranks Settings
+                                    // in AnimatedContent's priority order, so
+                                    // the profile has to stand down first.
+                                    showAccountScrobbling = false
+                                    showSettings = true
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(R.string.profile_settings_cd),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                         // This is intentionally scoped to Listen together: the
                         // round-trip time is meaningful while coordinating a
                         // party, but would be noise in the rest of the app.
@@ -3086,6 +3714,51 @@ private fun FreeMusicApp(
                                             maxLines = 1,
                                         )
                                     }
+                                }
+                            }
+                        }
+                        // The notification bell, left of the account photo and on
+                        // every root tab: notifications are the app's own, not a
+                        // page's, so they do not belong to whichever tab happens
+                        // to be open. Hidden on pushed pages for the same reason
+                        // the update nudge is — those have their own chrome.
+                        if (!showSettings && !showAccountScrobbling && !showSources && !showListenTogether &&
+                            !showEqualizer && !showDiscord && !showHistory && !showNotifications &&
+                            !showReplay && libraryShowAll == null && detail == null
+                        ) {
+                            Box {
+                                IconButton(onClick = {
+                                    showNotifications = true
+                                    // Reading the list is what makes it read:
+                                    // there is no separate mark-read gesture, so
+                                    // opening it is the acknowledgement.
+                                    updateNotice?.let { AppSettings.markNotificationsSeen(it.version) }
+                                }) {
+                                    Icon(
+                                        FreeMusicIcons.Bell,
+                                        // An unread dot is invisible to a screen
+                                        // reader, so the state is spoken instead.
+                                        contentDescription = if (notificationsUnread) {
+                                            stringResource(R.string.notifications_unread, notifications.size)
+                                        } else {
+                                            stringResource(R.string.notifications)
+                                        },
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                // A dot rather than a count: the list carries one
+                                // kind of genuinely-new thing (an update), and a
+                                // number beside a bell reads as a queue to work
+                                // through rather than a nudge.
+                                if (notificationsUnread) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 10.dp, end = 10.dp)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                    )
                                 }
                             }
                         }
@@ -3167,7 +3840,17 @@ private fun FreeMusicApp(
                             // list to reorder, and the device folders already
                             // carry this same control themselves (see
                             // `LocalSearchField`).
-                            if (detail != null && !isLocalDetail && detail.type != BrowseType.ARTIST) {
+                            //
+                            // A device playlist is excluded too, and for a
+                            // stronger reason than either: its running order is
+                            // the listener's own and is *stored* in the order
+                            // they dragged it into. A control that reordered
+                            // what is on screen without touching that would
+                            // fight every drag — holding a row up would move it
+                            // in the list and not on the screen.
+                            if (detail != null && !isLocalDetail && detail.type != BrowseType.ARTIST &&
+                                !detail.browseId.isDevicePlaylist()
+                            ) {
                                 // The menu itself is [FrostedSortMenu], composed
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
@@ -3188,10 +3871,33 @@ private fun FreeMusicApp(
                             TopBarAccountButton(
                                 account = account,
                                 onClick = {
-                                    if (signedIn) {
-                                        viewModel.loadChannels()
-                                        showAccountSelector = true
-                                    } else showSettings = true
+                                    // The account photo is the way into the
+                                    // Profile page — "Account & integrations"
+                                    // — for a signed-out visitor and a
+                                    // signed-in one alike. It used to open
+                                    // Settings when signed out and the Google
+                                    // account picker when signed in, so the
+                                    // profile was reachable only by digging
+                                    // through Settings.
+                                    //
+                                    // The Profile route sits below Discord,
+                                    // History, Notifications and the Library
+                                    // "show all" overlay in AnimatedContent's
+                                    // priority order, so those are cleared
+                                    // first; Settings is cleared with them so
+                                    // only one screen competes for the frame
+                                    // during the crossfade.
+                                    showDiscord = false
+                                    showHistory = false
+                                    showNotifications = false
+                                    libraryShowAll = null
+                                    showSources = false
+                                    showListenTogether = false
+                                    showEqualizer = false
+                                    showSettings = false
+                                    showReplay = false
+                                    viewModel.clearDetail()
+                                    showAccountScrobbling = true
                                 },
                                 onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
                             )
@@ -3509,6 +4215,16 @@ private fun FreeMusicApp(
             // carries the per-entry id a removal is expressed in.
             val editable = viewModel.editablePlaylist(detail?.browseId)
                 ?.takeIf { !fromPlayer && song.setVideoId != null }
+            // The device playlist's own order, and this track's place in it.
+            // Null everywhere else: another app's playlist has no order of
+            // ours to change.
+            val deviceSongs = PlaylistStore.idOf(detail?.browseId)
+                ?.takeIf { !fromPlayer }
+                ?.let { PlaylistStore.find(it)?.asSongs() }
+                .orEmpty()
+            val moveTarget = PlaylistStore.idOf(detail?.browseId)
+                ?.takeIf { !fromPlayer }
+                ?.let { id -> deviceSongs.indexOfFirst { it.videoId == song.videoId }.takeIf { it >= 0 }?.let { it to id } }
             ModalBottomSheet(
                 onDismissRequest = { songActions = null },
                 // The sheet paints itself in the track's own colours, corners
@@ -3566,6 +4282,24 @@ private fun FreeMusicApp(
                         {
                             songActions = null
                             viewModel.removeFromPlaylist(it.browseId, song)
+                        }
+                    },
+                    // Reordering is offered only on a device playlist — the
+                    // one page whose order is the listener's own. The index is
+                    // read off the page the sheet was opened over, so it names
+                    // the row they actually pointed at, and the ends of the
+                    // list get one arrow each rather than an arrow that would
+                    // do nothing.
+                    onMoveUp = moveTarget?.takeIf { it.first > 0 }?.let { (index, id) ->
+                        {
+                            songActions = null
+                            scope.launch { viewModel.moveLocalPlaylistTrack(id, index, index - 1) }
+                        }
+                    },
+                    onMoveDown = moveTarget?.takeIf { it.first < deviceSongs.lastIndex }?.let { (index, id) ->
+                        {
+                            songActions = null
+                            scope.launch { viewModel.moveLocalPlaylistTrack(id, index, index + 1) }
                         }
                     },
                     onOpenAlbum = { id ->
@@ -3702,6 +4436,147 @@ private fun FreeMusicApp(
             }
         }
 
+        // ---- Name a new device playlist ----
+        // A plain alert rather than the picker sheet, because there is no track
+        // to offer and no account list to offer it alongside: this is one field
+        // and a Save button. It opens from the Library shelf's create tile,
+        // which is the only way to start a device playlist without a song in
+        // hand — everywhere else starts from a track's own menu, and that route
+        // creates the playlist as part of adding to it.
+        if (namingPlaylist) {
+            NewDevicePlaylistDialog(
+                onDismiss = { namingPlaylist = false },
+                onCreate = { name ->
+                    namingPlaylist = false
+                    scope.launch {
+                        viewModel.createLocalPlaylist(name)
+                            .onSuccess { id ->
+                                viewModel.openDetail(
+                                    browseId = PlaylistStore.pageIdFor(id),
+                                    title = name.trim(),
+                                    type = BrowseType.PLAYLIST,
+                                )
+                            }
+                            .onFailure {
+                                showQueueNotice(context.getString(R.string.playlist_limit_reached))
+                            }
+                    }
+                },
+            )
+        }
+
+        // ---- Join a shared playlist from a link ----
+        // Rendered from the held token rather than the intent, so a sign-in
+        // round trip — which destroys and rebuilds this composition — returns to
+        // the same invitation instead of losing it. The dialog only appears once
+        // the preview has been fetched, because the question it asks ("join
+        // *this*?") cannot be asked before knowing what *this* is.
+        val invitePreview = collabInvitePreview
+        if (invitePreview != null) {
+            JoinCollabPlaylistDialog(
+                preview = invitePreview,
+                busy = collabInviteBusy,
+                error = collabInviteError,
+                onDismiss = {
+                    collabInvitePreview = null
+                    collabInviteError = null
+                    pendingCollabInvite = null
+                    pendingCollabInviteServer = null
+                },
+                onJoin = {
+                    val token = pendingCollabInvite ?: return@JoinCollabPlaylistDialog
+                    scope.launch {
+                        collabInviteBusy = true
+                        collabInviteError = null
+                        val joined = CollabPlaylists.join(token)
+                        collabInviteBusy = false
+                        if (joined != null) {
+                            val name = invitePreview.name
+                            collabInvitePreview = null
+                            pendingCollabInvite = null
+                            pendingCollabInviteServer = null
+                            showQueueNotice(
+                                context.getString(R.string.shared_playlist_joined, name),
+                            )
+                            viewModel.openDetail(
+                                browseId = CollabPlaylists.pageIdFor(joined.id),
+                                title = name,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        } else {
+                            collabInviteError = CollabPlaylists.state.value.error
+                                ?: context.getString(R.string.shared_playlist_invite_invalid)
+                        }
+                    }
+                },
+            )
+        } else if (pendingCollabInvite != null && collabInviteError != null) {
+            // The preview itself failed — an expired or revoked link — so there
+            // is nothing to describe and only the reason to say.
+            AlertDialog(
+                onDismissRequest = {
+                    pendingCollabInvite = null
+                    pendingCollabInviteServer = null
+                    collabInviteError = null
+                },
+                title = { Text(stringResource(R.string.shared_playlist_join_title)) },
+                text = { Text(collabInviteError.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingCollabInvite = null
+                        pendingCollabInviteServer = null
+                        collabInviteError = null
+                    }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
+        }
+
+        // ---- New shared playlist ----
+        // Its own dialog rather than a mode of the one above: this create can
+        // fail for reasons the user can act on — no server configured, the limit
+        // reached, no network — so it stays open on failure with the reason and
+        // stays open while the request is in flight, where the device dialog
+        // closes immediately because there is nothing that could go wrong.
+        if (creatingCollabPlaylist) {
+            if (!signedIn) {
+                // Not a dialog that signs you in: the account flow is a whole
+                // page with a web session behind it, and opening it from here
+                // would leave this sheet stacked underneath it.
+                showQueueNotice(context.getString(R.string.shared_playlist_sign_in_required))
+                creatingCollabPlaylist = false
+            } else {
+                NewCollabPlaylistDialog(
+                    onDismiss = { creatingCollabPlaylist = false },
+                    busy = collabCreating,
+                    error = collabCreateError,
+                    onCreate = { name ->
+                        scope.launch {
+                            collabCreating = true
+                            collabCreateError = null
+                            val created = CollabPlaylists.create(name)
+                            collabCreating = false
+                            if (created != null) {
+                                creatingCollabPlaylist = false
+                                showQueueNotice(
+                                    context.getString(R.string.shared_playlist_created, name.trim()),
+                                )
+                                viewModel.openDetail(
+                                    browseId = CollabPlaylists.pageIdFor(created.id),
+                                    title = name.trim(),
+                                    type = BrowseType.PLAYLIST,
+                                )
+                            } else {
+                                collabCreateError = CollabPlaylists.state.value.error
+                                    ?: context.getString(R.string.shared_playlist_invite_invalid)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         // ---- Add to playlist / new playlist ----
         // One sheet for both, because they are one decision: the list of
         // playlists with a way to make another. `creatingPlaylist` opens it
@@ -3721,6 +4596,73 @@ private fun FreeMusicApp(
                     loading = playlistsLoading,
                     song = target,
                     startCreating = target == null,
+                    localPlaylists = localPlaylists,
+                    onPickLocal = { playlist ->
+                        target?.let { song ->
+                            scope.launch {
+                                viewModel.addToLocalPlaylist(playlist.id, song)
+                                    .onSuccess { added ->
+                                        showQueueNotice(
+                                            context.getString(
+                                                if (added > 0) R.string.song_added_to_playlist
+                                                else R.string.song_already_in_playlist,
+                                            ),
+                                        )
+                                    }
+                            }
+                        }
+                        dismiss()
+                    },
+                    onCreateLocal = {
+                        dismiss()
+                        newLocalPlaylist()
+                    },
+                    collabPlaylists = collabState.summaries.filter {
+                        it.playlistType != CollabPlaylistType.BLEND
+                    },
+                    onPickCollab = { playlist ->
+                        target?.let { song ->
+                            scope.launch {
+                                val added = CollabPlaylists.addTracks(
+                                    playlist.id,
+                                    listOf(
+                                        CollabApi.NewTrack(
+                                            videoId = song.videoId,
+                                            title = song.title,
+                                            artist = song.artist,
+                                            album = song.albumName,
+                                            thumbnailUrl = song.thumbnailUrl,
+                                            durationMs = song.durationMillis()
+                                                .takeIf { it > 0L },
+                                        ),
+                                    ),
+                                )
+                                // A null means the write was refused, and the
+                                // repository has already recorded why — a spent
+                                // credential, a stale revision, a track the
+                                // playlist won't take. Preferring that over a
+                                // generic line is the difference between the
+                                // user knowing to reload and retrying blind.
+                                showQueueNotice(
+                                    when {
+                                        added == null -> CollabPlaylists.state.value.error
+                                            ?: context.getString(
+                                                R.string.shared_playlist_add_failed,
+                                                playlist.name,
+                                            )
+                                        added > 0 -> context.getString(
+                                            R.string.shared_playlist_added,
+                                            playlist.name,
+                                        )
+                                        else -> context.getString(
+                                            R.string.song_already_in_playlist,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        dismiss()
+                    },
                     onPick = { playlist ->
                         target?.let { song ->
                             viewModel.addToPlaylist(playlist, song) { alreadyInPlaylist ->
@@ -3781,6 +4723,16 @@ private fun FreeMusicApp(
             val remote = target.browseId?.startsWith("local:") == false
             val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
             val pinnableId = target.browseId?.takeIf { target.type == BrowseType.PLAYLIST }
+            // One of the listener's own playlists, which is the one case where
+            // this menu has no account question to ask: the store already knows
+            // it is editable, because the listener is the only one who could
+            // have made it. Read live off the store rather than taken from the
+            // target, so a rename from this very menu is reflected the next time
+            // the sheet is raised.
+            val devicePlaylistId = PlaylistStore.idOf(target.browseId)
+            val devicePlaylist = devicePlaylistId?.let { id ->
+                localPlaylists.firstOrNull { it.id == id }
+            }
             ModalBottomSheet(
                 onDismissRequest = { browseActions = null },
                 containerColor = MaterialTheme.colorScheme.background,
@@ -3880,11 +4832,25 @@ private fun FreeMusicApp(
                             browseActions = null
                             viewModel.renamePlaylist(p, name)
                         }
+                    } ?: devicePlaylist?.let { p ->
+                        { name: String ->
+                            browseActions = null
+                            viewModel.retitleDetail(
+                                PlaylistStore.pageIdFor(p.id),
+                                name.trim(),
+                            )
+                            scope.launch { viewModel.renameLocalPlaylist(p.id, name) }
+                        }
                     },
                     onDelete = playlist?.let { p ->
                         {
                             browseActions = null
                             viewModel.deletePlaylist(p)
+                        }
+                    } ?: devicePlaylist?.let { p ->
+                        {
+                            browseActions = null
+                            scope.launch { viewModel.deleteLocalPlaylist(p.id) }
                         }
                     },
                     onDeleteDownload = target.downloadId?.let { id ->
@@ -4077,6 +5043,34 @@ private fun FreeMusicApp(
                     showSettings = true
                 },
                 onDismiss = { showAccountSelector = false },
+            )
+        }
+
+        if (showAccountChannels) {
+            BackHandler { showAccountChannels = false }
+            AccountChannelDialog(
+                channels = accountChannels,
+                loading = accountChannelsLoading,
+                selectedKey = selectedChannelKey,
+                hazeState = hazeState,
+                onSelect = { channel ->
+                    showAccountChannels = false
+                    viewModel.selectChannel(channel)
+                },
+                onChooseInYouTube = {
+                    showAccountChannels = false
+                    webSession = WebSessionMode.SWITCH_CHANNEL
+                },
+                onDismiss = { showAccountChannels = false },
+            )
+        }
+
+        if (showEditProfile) {
+            BackHandler { showEditProfile = false }
+            EditProfileDialog(
+                account = account,
+                hazeState = hazeState,
+                onDismiss = { showEditProfile = false },
             )
         }
 
@@ -4507,7 +5501,32 @@ private fun SongSort.localizedLabel(): String = when (this) {
  * gets. See [Downloads.PLAYLIST_PREFIX] for why they share a namespace at all.
  */
 private fun String?.isDeviceFolder(): Boolean =
-    this != null && startsWith("local:") && !startsWith(Downloads.PLAYLIST_PREFIX)
+    this != null && startsWith("local:") &&
+        !startsWith(Downloads.PLAYLIST_PREFIX) &&
+        PlaylistStore.idOf(this) == null
+
+/**
+ * Whether [this] names one of the listener's own playlists — the page
+ * [PlaylistStore.BROWSE_PREFIX] ids belong to.
+ *
+ * Given a name of its own rather than folded into [isDeviceFolder] because the
+ * two pages want opposite chrome: a folder is a list of files with no header to
+ * draw, one of these is a release page with a cover, a title and a menu.
+ */
+private fun String?.isDevicePlaylist(): Boolean = PlaylistStore.idOf(this) != null
+
+/**
+ * Whether [this] names a playlist on the playlist server.
+ *
+ * Separate from [isDevicePlaylist] rather than a widening of it because the two
+ * pages behave differently in the ways that matter: a shared playlist can be
+ * edited by somebody else between two reads, its edits can be refused, and it
+ * has members. The distinction also decides which page a `BrowseType.PLAYLIST`
+ * id is dispatched to, so the two helpers must never both answer true for one id
+ * — which is why [CollabPlaylists.BROWSE_PREFIX] shares no prefix with
+ * [PlaylistStore.BROWSE_PREFIX].
+ */
+private fun String?.isCollabPlaylist(): Boolean = CollabPlaylists.idOf(this) != null
 
 /**
  * Whether [videoId] is the track playing, and is known to be playing YouTube's

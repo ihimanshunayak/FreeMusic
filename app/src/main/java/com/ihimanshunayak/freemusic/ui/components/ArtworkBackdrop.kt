@@ -68,6 +68,7 @@ fun ArtworkBackdrop(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val canBlur = !reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val washEnd = washFraction.coerceIn(0.01f, 1f)
 
     Box(modifier.background(palette.background)) {
         if (canBlur && imageUrl != null) {
@@ -77,7 +78,7 @@ fun ArtworkBackdrop(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(washFraction)
+                    .fillMaxHeight(washEnd)
                     // Overscaled so the blur's clamped edges never reach a
                     // visible one, exactly as the player's mesh does.
                     .graphicsLayer {
@@ -98,9 +99,9 @@ fun ArtworkBackdrop(
                 .background(
                     Brush.verticalGradient(
                         0f to palette.background.copy(alpha = alpha0),
-                        0.20f to palette.background.copy(alpha = alpha1),
-                        0.55f to palette.background.copy(alpha = alpha2),
-                        washFraction to palette.background,
+                        (washEnd * 0.28f) to palette.background.copy(alpha = alpha1),
+                        (washEnd * 0.76f) to palette.background.copy(alpha = alpha2),
+                        washEnd to palette.background,
                     ),
                 ),
         )

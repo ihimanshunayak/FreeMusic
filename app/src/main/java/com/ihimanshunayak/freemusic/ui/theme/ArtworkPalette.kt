@@ -28,6 +28,7 @@ import com.ihimanshunayak.freemusic.data.model.CARD_ART_PX
 import com.ihimanshunayak.freemusic.data.model.artworkAt
 import com.ihimanshunayak.freemusic.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -150,9 +151,15 @@ private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
             .size(PALETTE_PX)
             .allowHardware(false)
             .build()
-        val result = SingletonImageLoader.get(context).execute(request)
-        val bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return@LaunchedEffect
+        val found = try {
+            val result = SingletonImageLoader.get(context).execute(request)
+            val bitmap = (result as? SuccessResult)?.image?.toBitmap()
+            bitmap?.let { withContext(Dispatchers.Default) { seedOf(it) } }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return@LaunchedEffect
         seedCache[imageUrl] = found
         seed = found
     }

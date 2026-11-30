@@ -95,6 +95,22 @@ data class Song(
     val playbackSourceType: PlaybackSourceType? = null,
     /** Browse id for an album, playlist, or other source page. */
     val playbackSourceId: String? = null,
+    /**
+     * How many times the catalogue track has been played, as YouTube states
+     * it — "197M plays", "4.6M plays".
+     *
+     * This is the *catalogue* tally, not the playing video's figures: it
+     * counts every stream of this recording across every upload, so it is
+     * the number a song row shows and the one YouTube Music prints beside
+     * the artist. The like, comment and view counts on the player's chips
+     * belong to one particular upload and are a different family of numbers —
+     * they live on [TrackEngagement], and the two must not be conflated.
+     *
+     * Null wherever YouTube states no tally. A playlist's rows carry none —
+     * their third column is the album name — and neither does a row that
+     * came from a source with no catalogue to count against.
+     */
+    val globalPlayCount: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -124,6 +140,7 @@ data class Song(
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
         playbackSourceId: String? = null,
+        globalPlayCount: String? = null,
     ) : this(
         videoId = videoId,
         title = title,
@@ -149,6 +166,7 @@ data class Song(
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
         playbackSourceId = playbackSourceId,
+        globalPlayCount = globalPlayCount,
     )
 }
 
@@ -282,6 +300,18 @@ data class BrowseItem(
     val type: BrowseType,
 )
 
+/** Match an artist credit, including a co-artist when the row only links its first artist. */
+fun Song.isByArtist(browseId: String, name: String): Boolean {
+    if (artistId == browseId && browseId.isNotBlank()) return true
+    if (name.isBlank()) return false
+    val names = artist.split(", ").map(String::trim)
+    // A linked single-artist row can belong to a different artist with the
+    // same display name. Only use names as a fallback for unlinked rows or
+    // explicit multi-artist credits.
+    if (artistId != null && names.size == 1) return false
+    return names.any { it.equals(name.trim(), ignoreCase = true) }
+}
+
 /** Search rows are heterogeneous once filters other than "Songs" are used. */
 sealed interface SearchResult {
     /** The promoted card returned only at the head of an unfiltered search. */
@@ -307,6 +337,15 @@ data class ShelfItem(
     val thumbnailUrl: String?,
     val videoId: String?,
     val browseId: String?,
+    /**
+     * The tally the card's own subtitle carried — "4.7M views" on a
+     * user-uploaded video, "862M plays" on a catalogue track.
+     *
+     * Kept apart from [subtitle] because the two are read differently: the
+     * subtitle is a credit line whose shape varies by page, while this is
+     * one figure that belongs beside the title wherever it is printed.
+     */
+    val playCount: String? = null,
 )
 
 /** The signed-in Google account, as YouTube Music reports it. */
@@ -359,12 +398,62 @@ data class HomeShelf(
 data class HomeFeed(
     val shelves: List<HomeShelf>,
     val continuation: String?,
+    /**
+     * The filter chips that arrived in this response's own header.
+     *
+     * Carried on the feed rather than fetched separately because they *are*
+     * part of that response — `sectionListRenderer.header` — so asking for the
+     * feed and asking for its chips is one request, not two.
+     */
+    val chips: List<HomeChip> = emptyList(),
+    /**
+     * The picture YouTube puts behind the whole page, or null when it sent one.
+     *
+     * Rides the feed for the same reason the chips do, and belongs to the page
+     * rather than to any one shelf: the server hands back a different one for
+     * each filter, which is what makes choosing a chip read as having changed
+     * where you are rather than only what is listed.
+     */
+    val backgroundUrl: String? = null,
+)
+
+/**
+ * One filter's worth of Home: the shelves behind a chip, and the picture the
+ * page takes on while that chip is the one filtering it.
+ *
+ * A type of its own rather than a re-used [HomeFeed] because the two are not
+ * the same page. A chip's response *is* a Home page, but nothing on this side
+ * of it reads its continuation or its chip cloud — the row that asked for it
+ * is already on screen — so those would be fields no caller reads, and a
+ * caller that did read them would be reading the wrong page's.
+ */
+data class HomeChipFeed(
+    val shelves: List<HomeShelf>,
+    val backgroundUrl: String? = null,
 )
 
 /** One server-defined group of the buttons shown on Explore. */
 data class MoodGenreSection(
     val title: String,
     val items: List<MoodGenre>,
+)
+
+/**
+ * One filter chip above the Home shelves — "Podcasts", "Relax", "Work out".
+ *
+ * The row is YouTube's own: a `chipCloudRenderer` in the feed's section-list
+ * header hands back every chip with the exact browse request behind it, so
+ * nothing about the set is hard-coded here. [browseId] is always FEmusic_home
+ * and only [params] varies, which is what makes a chip a *filter* of the same
+ * feed rather than a link to somewhere else — the response comes back in the
+ * ordinary home shape, so it renders through the same parser and the same
+ * shelves as the feed underneath it.
+ */
+data class HomeChip(
+    /** The chip's own label, as the server spells it. */
+    val title: String,
+    val browseId: String,
+    val params: String,
 )
 
 /** A mood or genre button and the exact browse request that it represents. */

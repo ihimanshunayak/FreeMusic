@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,9 +57,12 @@ import coil3.compose.AsyncImage
 import com.ihimanshunayak.freemusic.R
 import com.ihimanshunayak.freemusic.data.model.PlaylistPrivacy
 import com.ihimanshunayak.freemusic.data.model.ROW_ART_PX
+import com.ihimanshunayak.freemusic.data.collab.CollabPlaylistType
+import com.ihimanshunayak.freemusic.data.collab.CollabSummary
 import com.ihimanshunayak.freemusic.data.model.Song
 import com.ihimanshunayak.freemusic.data.model.UserPlaylist
 import com.ihimanshunayak.freemusic.data.model.artworkAt
+import com.ihimanshunayak.freemusic.data.playlist.PlaylistStore
 import com.ihimanshunayak.freemusic.ui.components.thumbnailBorder
 import com.ihimanshunayak.freemusic.ui.icons.FreeMusicIcons
 import java.util.Locale
@@ -85,6 +89,42 @@ fun PlaylistPickerSheet(
     modifier: Modifier = Modifier,
     song: Song? = null,
     startCreating: Boolean = false,
+    /**
+     * The playlists this device holds, above the account's and never merged
+     * with them.
+     *
+     * Two lists under one heading would be a list where the fifth row is
+     * editable and the sixth is not, with nothing on screen saying which is
+     * which — and the failure is silent in the worst direction: a tap on an
+     * account playlist while offline looks identical to a tap on a device one
+     * and only fails after the sheet has closed. So they are separate groups,
+     * each with its own heading, and this one leads because it is the one that
+     * works without a network, without an account, and without waiting.
+     *
+     * Empty is the normal state for a new install and draws no heading at all
+     * rather than an empty section.
+     */
+    localPlaylists: List<PlaylistStore.Playlist> = emptyList(),
+    onPickLocal: (PlaylistStore.Playlist) -> Unit = {},
+    onCreateLocal: () -> Unit = {},
+    /**
+     * Shared playlists this device can add to, between the device ones and the
+     * account's.
+     *
+     * A third group rather than folded into either, because all three make a
+     * different promise about where the track ends up: a device playlist is on
+     * this phone, a shared one is on a server that other people are editing right
+     * now, and an account playlist is on YouTube. The shared one is the only one
+     * where somebody else sees the addition, which is worth being its own row —
+     * and the only one that can be refused, since the server checks the
+     * credential on every write.
+     *
+     * Read-only Blends are already filtered out by the caller: a generated
+     * playlist cannot take a track, and offering it here would be a row that
+     * always fails.
+     */
+    collabPlaylists: List<CollabSummary> = emptyList(),
+    onPickCollab: (CollabSummary) -> Unit = {},
 ) {
     var creating by remember { mutableStateOf(startCreating) }
 
@@ -104,6 +144,36 @@ fun PlaylistPickerSheet(
             SheetTrackHeader(song)
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
         }
+
+        if (localPlaylists.isNotEmpty()) {
+            SheetHeading(
+                stringResource(R.string.my_playlists).uppercase(Locale.getDefault()),
+            )
+            ActionRow(
+                icon = FreeMusicIcons.Plus,
+                label = stringResource(R.string.new_playlist),
+                onClick = onCreateLocal,
+            )
+            LocalPlaylistRows(playlists = localPlaylists, onPick = onPickLocal)
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 6.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+
+        if (collabPlaylists.isNotEmpty()) {
+            SheetHeading(
+                stringResource(R.string.shared_playlists).uppercase(Locale.getDefault()),
+            )
+            CollabPlaylistRows(playlists = collabPlaylists, onPick = onPickCollab)
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 6.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+
         SheetHeading(
             stringResource(if (song != null) R.string.add_to_playlist else R.string.your_playlists)
                 .uppercase(Locale.getDefault()),
@@ -157,8 +227,7 @@ fun PlaylistPickerSheet(
 }
 
 @Composable
-private fun PlaylistRow(playlist: UserPlaylist, onClick: () -> Unit) {
-    Row(
+private fun PlaylistRow(playlist: UserPlaylist, onClick: () -> Unit) {    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -191,6 +260,143 @@ private fun PlaylistRow(playlist: UserPlaylist, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The device-playlist rows in the picker.
+ *
+ * Capped like the account's list below it, and for the same reason — a hundred
+ * playlists must not push the sheet past the screen.
+ *
+ * Each row draws the same fixed glyph rather than a cover: these playlists have
+ * no artwork, and borrowing their first track's would make two playlists
+ * starting with the same song look like the same playlist.
+ */
+@Composable
+private fun LocalPlaylistRows(
+    playlists: List<PlaylistStore.Playlist>,
+    onPick: (PlaylistStore.Playlist) -> Unit,
+) {
+    LazyColumn(Modifier.heightIn(max = 240.dp)) {
+        items(playlists, key = { it.id }) { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(playlist) }
+                    .padding(horizontal = 22.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = FreeMusicIcons.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.track_count_plural,
+                            playlist.size,
+                            playlist.size,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The shared-playlist rows in the picker.
+ *
+ * Rendered from [CollabSummary] rather than a snapshot, because the sheet has
+ * cards in hand, not track lists — the summary already carries the name, the
+ * count and the member count, which is everything a picker row draws.
+ *
+ * The member count is the second line where a device playlist shows only a track
+ * count, and that is the point of the group: these are lists other people are
+ * in, and the row should say so before the tap rather than after it.
+ */
+@Composable
+private fun CollabPlaylistRows(
+    playlists: List<CollabSummary>,
+    onPick: (CollabSummary) -> Unit,
+) {
+    LazyColumn(Modifier.heightIn(max = 240.dp)) {
+        items(playlists, key = { it.id }) { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(playlist) }
+                    .padding(horizontal = 22.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        // The same glyph the playlist's own page leads with, so a
+                        // Blend is recognisable here without a second legend.
+                        imageVector = if (playlist.playlistType == CollabPlaylistType.BLEND) {
+                            FreeMusicIcons.Infinity
+                        } else {
+                            FreeMusicIcons.Queue
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.shared_playlist_songs,
+                            playlist.trackCount,
+                        ) + " · " + stringResource(
+                            R.string.shared_playlist_members,
+                            playlist.memberCount,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

@@ -6,6 +6,9 @@ import com.ihimanshunayak.freemusic.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -106,6 +109,52 @@ object ListeningStats {
         val summary: ReplaySummary,
     )
 
+    /**
+     * Bumped by every *counted* play, separately from [version] (which moves on
+     * every flush). [publishPlays] only re-scans disk when this number changes,
+     * so a heartbeat tick that bumps [version] doesn't pay for a 36-month
+     * re-parse just to keep a row badge honest.
+     */
+    @Volatile
+    private var playsVersion = 0L
+
+    /** The last per-track play count map handed out, and what it was made from. */
+    private var cachedPlays: CachedPlays? = null
+
+    private class CachedPlays(
+        val version: Long,
+        val plays: Map<String, Int>,
+    )
+
+    /**
+     * Per-track play count, keyed by video id, for the badge a song row shows.
+     *
+     * Always empty until [publishPlays] has run, which it does as soon as there
+     * is anything to count — the row code reads this with `collectAsStateWithLifecycle`,
+     * so a missing value is indistinguishable from a row that has never been
+     * played, which is what it should be.
+     */
+    private val _plays = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** The shared read-only view: callers don't need to know it is a [MutableStateFlow]. */
+    val plays: StateFlow<Map<String, Int>> = _plays.asStateFlow()
+
+    /**
+     * Bumped whenever the listening numbers change in a way a screen might be
+     * showing.
+     *
+     * The internal [version] and [playsVersion] counters are deliberately not
+     * exposed: they mean "the on-disk shape moved", and a UI that keyed on
+     * them would re-read the whole history on every thirty-second heartbeat.
+     * This one moves only when the *numbers a listener would see* move — a
+     * counted play, a completed write, or a restore — which is what lets the
+     * profile page refresh itself after a track finishes without polling.
+     */
+    private val _revision = MutableStateFlow(0L)
+
+    /** The shared read-only view of [revision]. */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
     fun init(context: Context) {
         directory = File(context.filesDir, DIRECTORY)
         // Opening a month means reading and parsing it, and the first thing to
@@ -113,6 +162,10 @@ object ListeningStats {
         // seconds into the first track. Done here instead, it has happened long
         // before anything is playing.
         writer.launch { synchronized(lock) { bucketFor(YearMonth.now()) } }
+        // Same idea for the per-track badge: a cold start with a full history
+        // should be ready by the time the first row is on screen, not by the
+        // time the second play is counted.
+        writer.launch { publishPlays() }
     }
 
     private val ready: Boolean get() = this::directory.isInitialized
@@ -200,6 +253,19 @@ object ListeningStats {
             bucket.days[day] = (bucket.days[day] ?: 0L) + playedMs
             dirty = true
         }
+        if (countsAsPlay) {
+            // Bumped outside the lock so the play-count cache knows to re-scan,
+            // and the re-scan itself happens in the flusher scope rather than
+            // inline — a counted play must not pay for a 36-month re-parse on
+            // the caller's thread.
+            playsVersion++
+            // A counted play moves the numbers the profile page shows, so the
+            // revision moves with it — that is what lets an open profile
+            // refresh itself after a track finishes rather than showing the
+            // count it had when the page was opened.
+            _revision.value++
+            publishPlays()
+        }
     }
 
     /**
@@ -253,6 +319,11 @@ object ListeningStats {
                 if (file.delete() && temporary.renameTo(file)) Unit else temporary.delete()
             }
             version++
+            // The minutes moved on disk, so the "hours listened" number moved
+            // with them. Bumped here rather than in `flush()` because this is
+            // the moment the numbers actually change — a flush that had
+            // nothing pending writes nothing and therefore changes nothing.
+            _revision.value++
         }.onFailure { Log.w(TAG, "Could not write listening bucket $key", it) }
     }
 
@@ -301,6 +372,51 @@ object ListeningStats {
             .forEach { month -> read(month.toString())?.let(merged::add) }
         merged.toSummary(period, today).also {
             cached = Cached(period, version, facts, today, it)
+        }
+    }
+
+    /**
+     * Walks every month on disk and adds up per-track plays.
+     *
+     * Cheap-ish: [KEEP_MONTHS] caps the number of files at 36, and each file
+     * is one [decodeFromString] pass. It is still a sweep that does not belong
+     * on the playback sampler's thread, so the caller is always [publishPlays]
+     * and that one launches onto [writer].
+     */
+    private suspend fun computePlays(): Map<String, Int> {
+        flushAndAwait()
+        val counts = HashMap<String, Int>()
+        for (month in months()) {
+            val bucket = read(month.toString()) ?: continue
+            for (track in bucket.tracks) {
+                if (track.plays <= 0) continue
+                counts[track.id] = (counts[track.id] ?: 0) + track.plays
+            }
+        }
+        return counts
+    }
+
+    /**
+     * Recomputes the per-track play map and publishes it to [_plays], but only
+     * if the cache is stale.
+     *
+     * Stale is "the [playsVersion] that came in has moved on since the last
+     * answer we handed out". A 30-second heartbeat ticks [version] without
+     * ticking [playsVersion], and that heartbeat must not pay for a re-scan.
+     * The actual disk work is off the caller's thread via [writer]; this
+     * function is safe to call from anywhere.
+     */
+    private fun publishPlays() {
+        if (!ready) return
+        val snapshot = playsVersion
+        cachedPlays?.takeIf { it.version == snapshot }?.let { return }
+        writer.launch {
+            val result = runCatching { computePlays() }.getOrElse {
+                Log.w(TAG, "Could not compute play counts", it)
+                return@launch
+            }
+            cachedPlays = CachedPlays(snapshot, result)
+            _plays.value = result
         }
     }
 
@@ -403,6 +519,11 @@ object ListeningStats {
             directory.mkdirs()
             version++
             cached = null
+            cachedPlays = null
+            playsVersion++
+            // A restore replaces every number on the profile at once, so the
+            // revision moves with it.
+            _revision.value++
             buckets.forEach { bucket ->
                 val key = runCatching { YearMonth.parse(bucket.month).toString() }.getOrNull()
                     ?: return@forEach
@@ -412,6 +533,9 @@ object ListeningStats {
                 }.onFailure { Log.w(TAG, "Could not import bucket $key", it) }
             }
         }
+        // The badge should reflect what the user just restored, not whatever
+        // the empty map said before the import replaced everything.
+        publishPlays()
     }
 
     // ── Shapes ──────────────────────────────────────────────────────────────
@@ -534,7 +658,11 @@ object ListeningStats {
             val genrePlays = LinkedHashMap<String, Int>()
             val genreArt = LinkedHashMap<String, String?>()
             rankedArtists.forEach { artist ->
-                ArtistFacts.genresFor(artist.title).forEach { genre ->
+                // Last.fm returns a ranked folksonomy, often with overlapping
+                // tags. Use the first recognised tag as this artist's primary
+                // genre so the distribution assigns each artist's listening
+                // time exactly once instead of inflating totals across tags.
+                ArtistFacts.genresFor(artist.title).firstOrNull()?.let { genre ->
                     genreMs[genre] = (genreMs[genre] ?: 0L) + artist.ms
                     genrePlays[genre] = (genrePlays[genre] ?: 0) + artist.plays
                     if (genreArt[genre] == null) genreArt[genre] = artist.artworkUrl
@@ -545,7 +673,10 @@ object ListeningStats {
             // playing the music, which is no help to someone who has just
             // installed a build that started collecting them.
             rankedArtists.take(ARTISTS_TO_RESOLVE)
-                .filter { it.artworkUrl == null || it.browseId == null }
+                .filter {
+                    it.artworkUrl == null || it.browseId == null ||
+                        (ArtistFacts.genresAvailable && ArtistFacts.genresFor(it.title).isEmpty())
+                }
                 .forEach { ArtistFacts.noticed(it.title) }
 
             val rankedGenres = genreMs.entries
@@ -578,6 +709,11 @@ object ListeningStats {
                 distinctArtists = artists.size,
                 distinctAlbums = albums.size,
                 since = earliest,
+                // Only the days that actually hold something count. A month
+                // bucket records a day the moment a sample lands on it, so a
+                // day with no milliseconds in it is a day that was never
+                // listened to and must not be able to fake a streak.
+                activeDays = days.keys.filter { (days[it] ?: 0L) > 0L }.toSet(),
             )
         }
     }
@@ -790,9 +926,49 @@ data class ReplaySummary(
     val distinctAlbums: Int,
     /** The earliest month with anything in it, `YYYY-MM`. */
     val since: String?,
+    /**
+     * The `YYYY-MM-DD` dates that carry some listening.
+     *
+     * A date is in here only if it holds at least one millisecond of
+     * listening. The month buckets record a day the moment a sample lands on
+     * it, so an empty day is not evidence of anything and must not be able to
+     * fake a streak.
+     */
+    val activeDays: Set<String> = emptySet(),
 ) {
     val minutes: Long get() = totalMs / 60_000
     val hours: Long get() = totalMs / 3_600_000
+
+    /**
+     * Consecutive days of listening, counting back from today.
+     *
+     * Today counts whether or not it holds anything: a streak that only
+     * exists once the day is over is a streak nobody can see they are on. So
+     * the walk starts at today and — if today is empty — at yesterday
+     * instead, which is the streak the day actually began with.
+     *
+     * Zero means there is nothing on the calendar to walk back through; the
+     * walk stops at the first gap.
+     */
+    val streak: Int
+        get() {
+            if (activeDays.isEmpty()) return 0
+            val days = activeDays
+                .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+                .toSet()
+            if (days.isEmpty()) return 0
+            val today = LocalDate.now()
+            // A streak that ended yesterday is still a streak — it is only
+            // broken by a whole day with nothing in it.
+            var cursor = if (days.contains(today)) today else today.minusDays(1)
+            if (!days.contains(cursor)) return 0
+            var count = 0
+            while (days.contains(cursor)) {
+                count++
+                cursor = cursor.minusDays(1)
+            }
+            return count
+        }
 
     /**
      * Whether there is anything at all to draw.

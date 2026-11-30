@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/assets/Logo.svg" alt="Free Music icon" width="160" />
+<img src="app/src/main/ic_launcher-playstore.png" alt="Free Music icon" width="160" />
 
 # Free Music
 
@@ -10,6 +10,22 @@
 
 > [!IMPORTANT]
 > Free Music is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
+
+---
+
+## Platforms
+
+| Platform | Status | Where |
+| --- | --- | --- |
+| **Android** | Stable | Install the signed APK from [Releases](https://github.com/ihimanshunayak/FreeMusic/releases) |
+| **Windows** | New | See [desktop/README.md](desktop/README.md) — `.\gradlew.bat :desktop:run` |
+
+Both platforms share the same data layer: the YouTube Music client
+(InnerTubeX), the stream extractor (NewPipeExtractor) and the script engine
+(Rhino) are plain JVM libraries, so search, stream resolution and metadata behave
+identically on either. Only the UI toolkit and the audio backend differ —
+Jetpack Compose and ExoPlayer on Android, Compose Fluent UI (the Kotlin port of
+WinUI 3's design system) and libVLC on Windows.
 
 ---
 
@@ -40,7 +56,7 @@
 - **Per-network audio quality** - separate quality ceilings for Wi-Fi and mobile data.
 - **Playback speed control** (0.5x-2.0x) and **skip silence**.
 - **Sleep timer** - fixed presets or "stop after this track".
-- **System equalizer** integration.
+- **Built-in equalizer** - Dynamic tone pad, seven-band manual EQ, presets, and balance; open it from Settings or the player’s audio output panel. System equalizer access is also available.
 - **Stats for nerds** - codec, bit depth, sample rate, and more on the now-playing screen.
 
 ---
@@ -48,6 +64,8 @@
 ## Download
 
 Grab the latest signed APK from the [Releases](https://github.com/ihimanshunayak/FreeMusic/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
+
+Looking for what has already been built and shipped? See the [Project Status & Work Summary](docs/PROJECT_STATUS.md) — every delivered feature, the release history, the test coverage and the build runbook.
 
 ---
 

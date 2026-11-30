@@ -18,7 +18,28 @@
     <string name="save">Save</string>
     <string name="close">Close</string>
     <string name="back">Back</string>
+    <string name="speed_dial">Speed dial</string>
+    <string name="notifications">Notifications</string>
+    <string name="notifications_empty">Nothing new right now</string>
+    <string name="notifications_unread">%1$d unread notifications</string>
+    <string name="notifications_update_available">Free Music %1$s is available</string>
+    <string name="notifications_saving">Saving · %1$d%%</string>
+    <string name="notifications_queued">Queued</string>
+    <string name="notifications_uploading">Uploading · %1$d%%</string>
+    <string name="notifications_queued_upload">Queued for upload</string>
     <string name="settings">Settings</string>
+    <string name="settings_general">General settings</string>
+    <string name="settings_dark_mode">Dark mode</string>
+    <string name="settings_pause_notifications">Pause notifications</string>
+    <string name="settings_pause_notifications_subtitle">Stop the bell and the system notifications while you listen</string>
+    <string name="settings_my_contact">My Contact</string>
+    <string name="settings_faq">FAQ</string>
+    <string name="settings_terms_of_service">Terms of service</string>
+    <string name="settings_user_policy">User policy</string>
+    <string name="settings_log_out">Log Out</string>
+    <string name="settings_account_subtitle">@%1$s</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_open_failed">Couldn\'t open %1$s</string>
     <string name="search">Search</string>
     <string name="clear_search">Clear search</string>
     <string name="library">Library</string>
@@ -34,6 +55,67 @@
     <string name="playlists">Playlists</string>
     <string name="new_playlist">New playlist</string>
     <string name="saved_to_youtube_music">Saved to YouTube Music</string>
+    <!--
+      Playlists this device holds, as opposed to the account's. "My playlists"
+      rather than "Local playlists" because the shelf is the listener's own
+      list, not a folder of files — and "local" in this app already means
+      something else (see the Local Music folder on the same page).
+    -->
+    <string name="my_playlists">My playlists</string>
+    <string name="playlist_empty">Nothing in this playlist yet. Hold a track anywhere in the app and choose this playlist to add it.</string>
+    <string name="playlist_limit_reached">Playlist limit reached</string>
+    <string name="device_playlists_unwritable">This device won\'t let Free Music save playlists right now, so changes will be lost when the app closes.</string>
+
+    <!--
+      Collaborative playlists and Blends. "Shared" rather than "collaborative"
+      throughout the UI: the feature is a playlist several people edit together,
+      and the word the brief uses is the one nobody says out loud.
+    -->
+    <string name="shared_playlists">Shared playlists</string>
+    <string name="shared_playlist_new">New shared playlist</string>
+    <string name="shared_playlist_name_hint">Playlist name</string>
+    <string name="shared_playlist_create">Create</string>
+    <string name="shared_playlist_empty">No shared playlists yet. Create one, then share the invite link with anyone you want to build it with.</string>
+    <string name="shared_playlist_members">%1$d members</string>
+    <string name="shared_playlist_songs">%1$d songs</string>
+    <string name="shared_playlist_invite">Invite people</string>
+    <string name="shared_playlist_invite_title">Invite link</string>
+    <string name="shared_playlist_invite_body">Anyone with this link can join and edit the playlist. It expires in seven days.</string>
+    <string name="shared_playlist_invite_copy">Copy link</string>
+    <string name="shared_playlist_invite_share">Share</string>
+    <string name="shared_playlist_invite_copied">Link copied</string>
+    <string name="shared_playlist_leave">Leave playlist</string>
+    <string name="shared_playlist_leave_confirmation">Leave "%1$s"? You can rejoin with a new invite link.</string>
+    <string name="shared_playlist_members_title">Members</string>
+    <string name="shared_playlist_remove_member">Remove</string>
+    <string name="shared_playlist_remove_member_confirmation">Remove %1$s from "%2$s"? Their edits stay; they just can\'t make more.</string>
+    <string name="shared_playlist_offline">You\'re offline. Shared playlists will load when you\'re back.</string>
+    <string name="shared_playlist_not_durable">The playlist server is not saving to disk right now, so shared playlists may be lost when it restarts.</string>
+    <string name="shared_playlist_added_by">Added by %1$s</string>
+    <string name="shared_playlist_owner">Owner</string>
+    <string name="shared_playlist_owned_by_you">You own this playlist</string>
+    <string name="shared_playlist_sign_in_required">Sign in to create a shared playlist.</string>
+    <string name="shared_playlist_add_to">Add to shared playlist</string>
+    <string name="shared_playlist_added">Added to "%1$s"</string>
+    <string name="shared_playlist_add_failed">Could not add to "%1$s"</string>
+    <string name="shared_playlist_created">Created "%1$s"</string>
+    <string name="shared_playlist_blend">Blend</string>
+    <string name="shared_playlist_blend_empty">A Blend builds itself from what everyone listens to. It refreshes daily and can\'t be edited by hand.</string>
+    <string name="shared_playlist_compatibility">Music compatibility</string>
+    <string name="shared_playlist_compatibility_value">%1$d%% match</string>
+    <string name="shared_playlist_code_join">Join with a link or code</string>
+    <string name="shared_playlist_code_hint">Paste an invite link</string>
+    <string name="shared_playlist_join">Join</string>
+    <string name="shared_playlist_invite_invalid">That invitation is no longer valid.</string>
+    <string name="shared_playlist_invite_expired">That invitation has expired. Ask for a new one.</string>
+    <string name="shared_playlist_invite_used">That invitation has already been used.</string>
+    <string name="shared_playlist_invite_full">That playlist is full.</string>
+    <string name="shared_playlist_join_title">Join playlist</string>
+    <string name="shared_playlist_join_body">%1$s invited you to "%2$s".</string>
+    <string name="shared_playlist_join_confirm">Join</string>
+    <string name="shared_playlist_joined">Joined "%1$s"</string>
+    <string name="shared_playlist_loading">Loading this playlist…</string>
+    <string name="loading">Loading…</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
     <string name="signed_in">Signed in</string>
@@ -120,6 +202,69 @@
     <string name="connected">Connected</string>
     <string name="account_integrations">Account &amp; integrations</string>
     <string name="account_scrobbling">Account &amp; scrobbling</string>
+
+    <!-- Profile hero + edit profile dialog -->
+    <string name="profile_title">My profile</string>
+    <string name="profile_signed_in_as">Signed in as %1$s</string>
+    <string name="profile_status_default">What\'s playing lately</string>
+    <string name="profile_status_listening_to">Listening to %1$s</string>
+    <string name="profile_bio_default">No bio yet</string>
+    <string name="edit_profile">Edit profile</string>
+    <string name="edit_profile_save">Save</string>
+    <string name="edit_profile_cancel">Cancel</string>
+    <string name="edit_profile_field_display_name">Display name</string>
+    <string name="edit_profile_field_status">Status</string>
+    <string name="edit_profile_field_bio">Bio</string>
+    <string name="edit_profile_avatar_alt">Profile picture</string>
+    <string name="edit_profile_change_avatar">Change picture</string>
+    <string name="edit_profile_remove_avatar">Remove</string>
+    <string name="edit_profile_display_name_hint">Visible to your connections</string>
+    <string name="edit_profile_status_hint">A short line about your listening mood</string>
+    <string name="edit_profile_bio_hint">A few lines about your music taste</string>
+    <string name="edit_profile_display_name_required">Display name cannot be empty</string>
+    <string name="edit_profile_status_too_long">Status is too long</string>
+    <string name="edit_profile_bio_too_long">Bio is too long</string>
+    <string name="edit_profile_username_too_long">Username is too long</string>
+    <string name="edit_profile_field_full_name">Full name</string>
+    <string name="edit_profile_field_phone">Phone number</string>
+    <string name="edit_profile_field_email">Email</string>
+    <string name="edit_profile_field_username">Username</string>
+    <string name="edit_profile_save_changes">Save Changes</string>
+    <string name="edit_profile_delete_account">Delete Account</string>
+    <string name="edit_profile_phone_hint">0000-0000-0000</string>
+    <string name="edit_profile_email_hint">youremail@email.com</string>
+    <string name="edit_profile_username_hint">@yourname</string>
+    <string name="edit_profile_full_name_hint">Your Name</string>
+    <string name="edit_profile_change_avatar_cd">Change profile picture</string>
+    <string name="edit_profile_delete_coming_soon">Account deletion is not supported in this build.</string>
+
+    <!-- Profile page: tabs and post card -->
+    <string name="profile_tab_feed">Feed</string>
+    <string name="profile_tab_challenge">Challenge</string>
+    <string name="profile_tab_badge">Badge</string>
+    <string name="profile_verified_cd">Verified</string>
+    <string name="profile_notifications_cd">Notifications</string>
+    <string name="profile_settings_cd">Settings</string>
+    <string name="profile_post_comments_cd">Comments</string>
+    <string name="profile_post_likes_cd">Likes</string>
+    <string name="profile_post_menu_cd">Post options</string>
+    <string name="profile_post_sample_author">Your Name</string>
+    <string name="profile_post_sample_time">3h ago</string>
+    <string name="profile_post_sample_text">Beautiful landscape 🌄</string>
+    <string name="profile_followers">%1$s followers</string>
+    <string name="profile_following">%1$s following</string>
+    <string name="profile_challenge_empty">No challenges yet</string>
+    <string name="profile_challenge_empty_hint">Start a streak by listening to a full album today.</string>
+    <string name="profile_badge_empty">No badges yet</string>
+    <string name="profile_badge_empty_hint">Keep listening to unlock your first.</string>
+    <string name="profile_feed_empty">Nothing in your feed yet</string>
+    <string name="profile_feed_empty_hint">Posts from people you follow will show up here.</string>
+    <string name="profile_signed_out_title">Sign in to view your profile</string>
+    <string name="signed_out_title">Sign in</string>
+    <string name="stat_hours_listened">Hours listened</string>
+    <string name="stat_tracks_played">Tracks played</string>
+    <string name="stat_playlists">Playlists</string>
+    <string name="stat_sources">Sources</string>
     <string name="rich_presence">Rich presence</string>
     <string name="scrobbling">Scrobbling</string>
     <string name="now_playing">Now playing</string>
@@ -141,6 +286,11 @@
     <string name="update_downloading_body">Downloading Free Music %1$s…</string>
     <string name="update_ready_body">Free Music %1$s is ready to install.</string>
     <string name="update_failed_body">Couldn’t download Free Music %1$s.</string>
+    <string name="update_check_title">Check for updates</string>
+    <string name="update_check_subtitle">Installed version %1$s</string>
+    <string name="update_check_checking">Checking for updates…</string>
+    <string name="update_check_up_to_date">You’re on the latest version.</string>
+    <string name="update_check_failed">Couldn’t check for updates. Try again later.</string>
     <string name="download_now">Download Now</string>
     <string name="install_now">Install Now</string>
     <string name="later">Later</string>
@@ -199,9 +349,9 @@
     <string name="replay_subtitle">Your top songs, artists, albums and genres</string>
     <string name="work_out_genres">Work out genres</string>
     <string name="export_data">Export data</string>
-    <string name="export_data_subtitle">Settings and listening history, as one JSON file</string>
+    <string name="export_data_subtitle">Settings, listening history and playlists, as one JSON file</string>
     <string name="import_data">Import data</string>
-    <string name="import_data_subtitle">Replaces the settings and history on this device</string>
+    <string name="import_data_subtitle">Replaces the settings and history on this device, and merges in its playlists</string>
     <string name="import_backup_title">Import a backup?</string>
     <string name="choose_file">Choose file</string>
     <string name="top_artists">Top artists</string>
@@ -257,6 +407,12 @@
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_subtitle">Trim gaps longer than a second</string>
     <string name="skip_silence_float_subtitle">Unavailable on 32-bit float output</string>
+    <string name="music_haptics">Music haptics</string>
+    <string name="music_haptics_subtitle">Feel the beat as the music plays</string>
+    <string name="music_haptics_warning">Runs the vibration motor for the whole track, so it uses noticeably more battery.</string>
+    <string name="music_haptics_low_subtitle">Lightest touch</string>
+    <string name="music_haptics_medium_subtitle">Balanced</string>
+    <string name="music_haptics_high_subtitle">Strongest — best in a pocket</string>
     <string name="prefer_music_only">Prefer music-only version</string>
     <string name="prefer_music_only_subtitle">For music videos, show the video details while finding and loading the catalogue audio version</string>
     <string name="smart_version_alignment">Smart audio alignment</string>
@@ -315,6 +471,8 @@
     <string name="liquid_glass_subtitle">Real refracting glass on the floating nav bar. Android 12+ only; uses more GPU.</string>
     <string name="liquid_glass_unavailable">Requires Android 12 or newer</string>
     <string name="full_screen_cover_art">Full-screen cover art</string>
+    <string name="player_carousel">Swipe the sleeve</string>
+    <string name="player_carousel_subtitle">Drag the cover sideways to bring in the next and previous tracks, like a deck of records. Off keeps the sleeve as it is today.</string>
     <string name="legacy_mesh_gradient">Legacy mesh gradient</string>
     <string name="legacy_mesh_gradient_subtitle">Brings back the drifting colour blobs behind the player from v1.5</string>
     <string name="animated_cover_art">Animated cover art</string>
@@ -330,8 +488,6 @@
     <string name="dont_repeat_songs">Don’t repeat songs in current session</string>
     <string name="stop_music_on_close">Stop music on close from recents</string>
     <string name="stop_music_on_close_subtitle">Stops playback when swiped away from recent apps</string>
-    <string name="hide_volume_bar">Hide volume bar</string>
-    <string name="hide_volume_bar_subtitle">Removes the volume slider from the main player</string>
     <string name="hide_song_status">Hide Song Status</string>
     <string name="hide_song_status_subtitle">Hides the “Playing from” or “Played by” text in the main player</string>
     <string name="off">Off</string>
@@ -618,6 +774,8 @@
     <string name="remove">Remove</string>
     <string name="remove_from_liked">Remove from Liked Music</string>
     <string name="remove_from_playlist">Remove from this playlist</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="rename_playlist">Rename playlist</string>
     <string name="reset_to_default">Reset to default</string>
@@ -705,6 +863,12 @@
     <string name="minutes">Minutes</string>
     <string name="minutes_grouped_short">%1$s min</string>
     <string name="minutes_listened">Minutes listened</string>
+    <string name="library_sound_intelligence">Sound intelligence</string>
+    <string name="library_listening_time">Listening time</string>
+    <string name="library_peak_time">Peak time %1$s</string>
+    <string name="library_genre_distribution">Genre distribution</string>
+    <string name="library_genres_need_key">Add a Last.fm API key to show genre insights.</string>
+    <string name="library_insights_loading">Loading your listening insights…</string>
     <string name="minutes_short">%1$d min</string>
     <string name="not_enough_listening">Not enough listening yet</string>
     <string name="not_enough_this_month">Play a few more songs this month to unlock your Replay.</string>
@@ -834,6 +998,9 @@
     <string name="song_cache_limit_subtitle">Keeps downloaded audio on disk for instant seeking and replays</string>
     <string name="replay_genres_enabled_subtitle">Asks Last.fm for an artist’s genres. Only the artist name is sent.</string>
     <string name="replay_genres_disabled_subtitle">The Replay genre chart stays hidden while this is off</string>
+    <string name="show_play_counts">Show play counts</string>
+    <string name="show_play_counts_enabled_subtitle">Each song row shows how many times you have played it on this device</string>
+    <string name="show_play_counts_disabled_subtitle">Play counts stay hidden — Replay totals are unaffected</string>
     <string name="swipe_plays_next">Swiping a song plays it next</string>
     <string name="swipe_adds_to_queue">When disabled, swiping adds the song to the end of the queue</string>
     <string name="import_backup_warning">This replaces this device’s settings and listening history with the contents of the file. Export the current data first if you want to keep it.</string>
@@ -842,6 +1009,7 @@
     <string name="export_succeeded">Exported settings and %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="import_succeeded">Imported %1$s from v%2$s</string>
+    <string name="import_succeeded_with_playlists">Imported %1$s from v%2$s, and %3$d playlists</string>
     <string name="import_failed">Import failed: %1$s</string>
     <string name="unknown_error">unknown error</string>
     <string name="no_listening_history">no listening history</string>
@@ -1144,4 +1312,40 @@
 
     <string name="card_songs_format">%1$s songs</string>
 
+    <string name="engagement_like">Like</string>
+    <string name="engagement_dislike">Dislike</string>
+    <string name="engagement_comments">Comments</string>
+    <string name="engagement_save">Save</string>
+    <string name="engagement_saved">Saved</string>
+    <string name="engagement_share">Share</string>
+    <string name="engagement_download">Download</string>
+    <string name="engagement_mix">Mix</string>
+    <string name="engagement_comments_unavailable">Comments aren’t available for this track.</string>
+    <string name="engagement_no_comments">No comments on this track yet.</string>
+    <string name="engagement_load_more_comments">Load more comments</string>
+    <string name="engagement_replies">%1$d replies</string>
+
+    <!-- Profile page: Phase 3 (top songs, insights, badges) -->
+    <string name="profile_streak_days">%1$d-day streak</string>
+    <string name="profile_top_songs_empty">No top songs yet</string>
+    <string name="profile_top_songs_empty_hint">Play a few tracks and your most-played songs will show up here.</string>
+    <string name="profile_insights">Listening insights</string>
+    <string name="profile_insight_streak">Current streak</string>
+    <string name="profile_insight_peak_hour">Peak hour</string>
+    <string name="profile_insight_busiest_day">Biggest day</string>
+    <string name="profile_insight_unique">Unique tracks</string>
+    <string name="profile_insight_none">-</string>
+    <string name="profile_insight_unique_value">%1$s songs - %2$s artists</string>
+    <string name="profile_badges">Badges</string>
+    <string name="profile_badge_starter">First steps</string>
+    <string name="profile_badge_starter_desc">Play 100 tracks</string>
+    <string name="profile_badge_listener">Deep listener</string>
+    <string name="profile_badge_listener_desc">Listen for 10 hours</string>
+    <string name="profile_badge_streak">On a roll</string>
+    <string name="profile_badge_streak_desc">Listen 7 days in a row</string>
+    <string name="profile_badge_earned">Earned</string>
+    <string name="profile_badge_locked">Locked</string>
+    <string name="artist_library_section">From your library</string>
+    <string name="artist_library_checking">Checking your playlists&#8230;</string>
+    <string name="artist_library_liked">Liked</string>
 </resources>

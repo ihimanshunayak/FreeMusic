@@ -6,6 +6,8 @@ import com.ihimanshunayak.freemusic.data.innertube.InnertubeParser
 import com.ihimanshunayak.freemusic.data.model.Account
 import com.ihimanshunayak.freemusic.data.model.AccountChannel
 import com.ihimanshunayak.freemusic.data.model.ArtistPage
+import com.ihimanshunayak.freemusic.data.model.HomeChip
+import com.ihimanshunayak.freemusic.data.model.HomeChipFeed
 import com.ihimanshunayak.freemusic.data.model.HomeFeed
 import com.ihimanshunayak.freemusic.data.model.HomeShelf
 import com.ihimanshunayak.freemusic.data.model.LibraryPage
@@ -36,6 +38,9 @@ object YtMusicRepository {
 
     private const val TAG = "Free Music"
     private val moodGenreShelfCache = ConcurrentHashMap<String, List<HomeShelf>>()
+    // Chip filters off Home, keyed by browseId:params. Small responses, and
+    // the whole point of a chip row is flipping between two of them.
+    private val homeChipFeedCache = ConcurrentHashMap<String, HomeChipFeed>()
     // Includes unchanged video fallbacks as well as successful matches. The
     // queue prefetcher asks before a track becomes current; remembering its
     // answer makes the eventual player switch use the exact rendition whose
@@ -59,11 +64,45 @@ object YtMusicRepository {
      */
     suspend fun home(): Result<HomeFeed> = call("home") {
         val home = Innertube.browse("FEmusic_home")
-        HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
+        HomeFeed(
+            shelves = InnertubeParser.parseHome(home),
+            continuation = InnertubeParser.continuationToken(home),
+            chips = InnertubeParser.parseHomeChips(home),
+            backgroundUrl = InnertubeParser.parseBackground(home),
+        )
     }
 
     /** Recently played is rendered independently, at the top of the Play page. */
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }
+
+    /**
+     * The feed behind one Home chip.
+     *
+     * A chip is the same browse id as the feed with a different params blob,
+     * so this is not a page — it is a filtered view of Home, and its response
+     * has the ordinary home shape. That is why it parses through [parseHome]
+     * unchanged and renders through the same shelves: there is exactly one
+     * layout for "rows of cards", and a chip does not introduce a second.
+     *
+     * The background comes back with it because the server answers each filter
+     * with its own, and the two arrive in the same response — reading it here
+     * means choosing a chip repaints the header from the request the tap had
+     * to make anyway, rather than from a second one made to find out.
+     *
+     * Cached per params, since the row is small, the requests are identical,
+     * and flipping between two chips is the expected way to use it.
+     */
+    suspend fun homeChipFeed(browseId: String, params: String): Result<HomeChipFeed> {
+        val key = "$browseId:$params"
+        homeChipFeedCache[key]?.let { return Result.success(it) }
+        return call("home:chip:$browseId") {
+            val response = Innertube.browse(browseId, params)
+            HomeChipFeed(
+                shelves = InnertubeParser.parseHome(response),
+                backgroundUrl = InnertubeParser.parseBackground(response),
+            )
+        }.also { result -> result.getOrNull()?.let { homeChipFeedCache.putIfAbsent(key, it) } }
+    }
 
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
@@ -176,6 +215,7 @@ object YtMusicRepository {
                     videoId = vid,
                     title = item.title,
                     artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                     globalPlayCount = item.playCount,
                     thumbnailUrl = item.thumbnailUrl,
                 )
             }
@@ -198,6 +238,7 @@ object YtMusicRepository {
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                         globalPlayCount = item.playCount,
                         thumbnailUrl = item.thumbnailUrl,
                     )
                 }
@@ -214,6 +255,7 @@ object YtMusicRepository {
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                         globalPlayCount = item.playCount,
                         thumbnailUrl = item.thumbnailUrl,
                     )
                 }
@@ -232,6 +274,7 @@ object YtMusicRepository {
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                         globalPlayCount = item.playCount,
                         thumbnailUrl = item.thumbnailUrl,
                     )
                 }
@@ -532,6 +575,7 @@ object YtMusicRepository {
      */
     suspend fun syncLikedMusic(
         firstToken: String?,
+        onPage: (List<Song>) -> Unit = {},
         loadNext: suspend (String) -> SongPage? = { moreSongs(it).getOrNull() },
     ) {
         if (firstToken == null) return
@@ -540,6 +584,7 @@ object YtMusicRepository {
         while (next != null && seen.add(next)) {
             val page = loadNext(next) ?: return
             LikeState.seedLiked(page.songs.mapTo(HashSet()) { it.videoId })
+            onPage(page.songs)
             next = page.continuation
         }
     }
@@ -636,6 +681,7 @@ object YtMusicRepository {
         val playlistId = InnertubeParser.parseAlbumPlaylistId(albumResponse) ?: return metadata
         val tracks = pageOf(Innertube.browse("VL${playlistId.removePrefix("VL")}"))
         return tracks.copy(
+            songs = mergePublishedCounts(tracks.songs, metadata.songs),
             library = metadata.library,
             header = metadata.header,
             description = metadata.description,
@@ -916,8 +962,21 @@ object YtMusicRepository {
             }
             val fullSongs = fullSongsDeferred.await()
             val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
+            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) {
+                mergePublishedCounts(fullSongs, page.songs)
+            } else page.songs
             page.copy(songs = resolvedSongs, sections = fullShelves)
+        }
+    }
+
+    /** A backing playlist can omit counts already stated on the artist or album page. */
+    private fun mergePublishedCounts(tracks: List<Song>, pageTracks: List<Song>): List<Song> {
+        val counts = pageTracks.mapNotNull { song ->
+            song.globalPlayCount?.let { song.videoId to it }
+        }.toMap()
+        return tracks.map { song ->
+            if (song.globalPlayCount != null) song
+            else song.copy(globalPlayCount = counts[song.videoId])
         }
     }
 

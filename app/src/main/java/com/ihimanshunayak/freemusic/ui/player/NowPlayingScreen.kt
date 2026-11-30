@@ -10,6 +10,7 @@ import com.ihimanshunayak.freemusic.R
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +88,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -150,6 +153,7 @@ import com.ihimanshunayak.freemusic.data.model.LikeStatus
 import com.ihimanshunayak.freemusic.data.model.PlaybackSourceType
 import com.ihimanshunayak.freemusic.data.model.PLAYER_ART_PX
 import com.ihimanshunayak.freemusic.data.model.Song
+import com.ihimanshunayak.freemusic.data.model.TrackEngagement
 import com.ihimanshunayak.freemusic.playback.BACK_RESTARTS_AFTER_MS
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
@@ -283,10 +287,10 @@ private const val MESH_REFRESH_MS = 3_000L
 /** The player's side margin. Scrollable panels reach back across it. */
 internal val PLAYER_GUTTER = 30.dp
 /**
- * How wide the player's content is ever allowed to get. A sleeve and a volume
- * slider stretched right across a tablet aren't a bigger player, just a coarser
- * one; past this the column stops growing and centres itself instead. Phones
- * are narrower than this, so for them it does nothing.
+ * How wide the player's content is ever allowed to get. A sleeve stretched
+ * right across a tablet isn't a bigger player, just a coarser one; past this
+ * the column stops growing and centres itself instead. Phones are narrower than
+ * this, so for them it does nothing.
  */
 internal val PLAYER_MAX_WIDTH = 560.dp
 /**
@@ -501,8 +505,7 @@ private fun SlidingPlayerDeck(
 /**
  * Apple Music's Now Playing, closely: artwork that shrinks when paused, a
  * hairline scrubber with elapsed / remaining either side, oversized transport
- * glyphs, a volume capsule flanked by speaker icons, and lyrics / AirPlay /
- * queue along the bottom.
+ * glyphs, and lyrics / AirPlay / queue along the bottom.
  */
 @Composable
 @OptIn(ExperimentalHazeApi::class, ExperimentalHazeMaterialsApi::class)
@@ -536,6 +539,24 @@ fun NowPlayingScreen(
     accountName: String?,
     likeStatus: LikeStatus,
     onToggleLike: () -> Unit,
+    /**
+     * The engagement row under the title — thumbs up and down, comments, save,
+     * share, download and mix. See [EngagementChipRow].
+     */
+    engagement: TrackEngagement? = null,
+    /** Whether this track is in the library, for the Save chip. */
+    trackSaved: Boolean = false,
+    onToggleDislike: () -> Unit = {},
+    /**
+     * Opens the track's comments. The sheet is raised here rather than by the
+     * caller, because it is part of the player: it has to sit over the
+     * artwork the track is playing on, which only this screen owns.
+     */
+    onOpenComments: () -> Unit = {},
+    onToggleSave: () -> Unit = {},
+    onShareTrack: () -> Unit = {},
+    onDownloadTrack: () -> Unit = {},
+    onStartMix: () -> Unit = {},
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -587,6 +608,7 @@ fun NowPlayingScreen(
      * the sheet is the caller's business.
      */
     onListenTogether: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     lyrics: List<LyricLine>?,
     lyricsSource: LyricsSource?,
     lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
@@ -631,6 +653,7 @@ fun NowPlayingScreen(
     var showAudioPipeline by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
     // Gated on the Bluetooth permission the first time — see [rememberOutputPicker].
     val openAudioOutput = rememberOutputPicker { showAudioOutput = true }
     // Listening in a party whose host has taken the controls: the transport
@@ -651,7 +674,6 @@ fun NowPlayingScreen(
     val seekToLyric: (Long) -> Unit = { lineTimeMs ->
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
-    val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
 
     // Animated cover art: the looping video some labels publish alongside a
@@ -910,6 +932,38 @@ fun NowPlayingScreen(
         ) { value, _ -> queueSlide.floatValue = value }
     }
 
+    // ---- The deck ----
+    // Swiping the sleeve to bring the covers either side of it in. Off by
+    // default behind its own switch in Settings, so with it off the player is
+    // the player it has always been — see [PlayerSwipeCarousel].
+    val carouselEnabled by AppSettings.playerCarouselEnabled.collectAsStateWithLifecycle()
+    // A phone idiom, exactly as the full-bleed banner is: the deck wants the
+    // sleeve to be the widest thing on the player so that the covers parked
+    // either side of it have an edge to show past. Landscape spends that edge
+    // on a column of sliders and a lyric list, and a tablet's player is a
+    // column with a backdrop of its own around it.
+    val carouselActive = carouselEnabled &&
+        playerFillsWindow(windowWidth) &&
+        !landscapePlayerAvailable(windowWidth, windowHeight)
+    // How far the deck is under a finger, in pixels. Kept apart from
+    // [swipeSettle] because the two move differently: this one tracks the
+    // finger exactly, and the spring behind [swipeSettle] takes over on
+    // release, so the deck travels at full reach while a finger is on it and
+    // only then behaves like something thrown.
+    val carouselDrag = remember { mutableFloatStateOf(0f) }
+    // The sleeve's drawn side in pixels, and read when a finger lifts rather
+    // than composed from down here: a release is measured as a fraction of the
+    // card, and the only place the card's real size is known is the layout
+    // below, which is inside the [BoxWithConstraints] this function's gesture
+    // cannot see into.
+    //
+    // Filled from that layout through the same guarded [SideEffect] the control
+    // spread uses — this is a measurement feeding the gesture it was measured
+    // for, and the gesture has a whole finger's travel to catch up in.
+    val carouselCardPx = remember { mutableFloatStateOf(0f) }
+    val carouselFlick = remember { CarouselFlick() }
+    val swipeScope = rememberCoroutineScope()
+
     // Horizontal fling anywhere on the player skips tracks; the artwork
     // follows the finger so the gesture has something to hold on to.
     val swipeThreshold = with(density) { 72.dp.toPx() }
@@ -938,6 +992,34 @@ fun NowPlayingScreen(
         derivedStateOf { abs(swipeSettle.value) / swipeThreshold > 0.01f }
     }
     val swipeHintNext by remember { derivedStateOf { swipeSettle.value > 0f } }
+    // Handing the deck back to the spring.
+    //
+    // The live drag is handed over *inside* the coroutine, immediately after the
+    // spring has been snapped to the same place: the sleeve reads the two added
+    // together, so dropping the drag first and snapping second would show the
+    // deck at rest for the frame between — and snapping first and dropping second
+    // cannot be done from here, since the snap suspends.
+    //
+    // [Animatable.snapTo] on an uncontended mutex does not actually suspend, so
+    // the handover lands inside one frame and the sum is never counted twice.
+    //
+    // Declared after the spring it hands over to, and after [setSwipeOffset]
+    // for the case with no deck to hand it over from.
+    val releaseSwipe: () -> Unit = {
+        val from = carouselDrag.floatValue
+        if (carouselActive) {
+            if (from != 0f) {
+                swipeScope.launch {
+                    swipeSettle.snapTo(from)
+                    carouselDrag.floatValue = 0f
+                    swipeSettle.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                }
+            }
+        } else {
+            carouselDrag.floatValue = 0f
+            setSwipeOffset(0f)
+        }
+    }
 
     // Signature Apple Music touch: the sleeve shrinks back while paused.
     val artScale by animateFloatAsState(
@@ -949,7 +1031,6 @@ fun NowPlayingScreen(
         label = "artScale",
     )
 
-    val volume = rememberPlayerVolume()
     // Present when you arrive, out of the way once you are actually reading.
     //
     // The panel opens with the player under it so the scrubber and transport
@@ -958,11 +1039,11 @@ fun NowPlayingScreen(
     // whole screen. Scrolling up brings it back and restarts the wait, since
     // that write to [lyricsControlsOpen] re-keys this effect.
     //
-    // Never while a finger is on the scrubber or the volume bar: those are the
-    // two controls that are *being used* while nothing else on screen moves,
-    // and timing out underneath them would take the thing away mid-gesture.
-    LaunchedEffect(lyricsOpen, lyricsControlsOpen, scrub.scrubbing, volume.dragging) {
-        if (lyricsOpen && lyricsControlsOpen && !scrub.scrubbing && !volume.dragging) {
+    // Never while a finger is on the scrubber: that is the one control that is
+    // *being used* while nothing else on screen moves, and timing out
+    // underneath it would take the thing away mid-gesture.
+    LaunchedEffect(lyricsOpen, lyricsControlsOpen, scrub.scrubbing) {
+        if (lyricsOpen && lyricsControlsOpen && !scrub.scrubbing) {
             delay(LYRICS_CONTROLS_IDLE_MS)
             lyricsControlsOpen = false
         }
@@ -1053,9 +1134,15 @@ fun NowPlayingScreen(
     // Spotify Canvas is the player background on a phone, independent of the
     // still-art full-bleed preference. Other providers and static artwork keep
     // answering to that preference exactly as before.
-    val heroMode = spotifyCanvasOnPhone ||
-        (fullBleedArt && playerFillsWindow(windowWidth))
-
+    //
+    // Unless the deck is up, and then none of it: a carousel is a card with
+    // covers parked either side of it, and the banner, the full-screen clip and
+    // the contained portrait clip are all *full-screen artwork* — presentations
+    // that have no card edge and no room beside one. The deck replaces the
+    // presentation rather than layering over it, so the three of them stand down
+    // while it is on and come back the moment it is switched off.
+    val heroMode = !carouselActive &&
+        (spotifyCanvasOnPhone || (fullBleedArt && playerFillsWindow(windowWidth)))
     // Whether there's a still image to blow out — a placeholder tile is a card
     // or it is nothing, and going full-bleed with one would just tint the top
     // third of the screen.
@@ -1117,12 +1204,11 @@ fun NowPlayingScreen(
         spotifyCanvasAutoHide,
         isPlaying,
         scrub.scrubbing,
-        volume.dragging,
         lyricsOpen,
         queueOpen,
     ) {
         if (!spotifyCanvasPresentation || !spotifyCanvasControlsOpen ||
-            !spotifyCanvasAutoHide || !isPlaying || scrub.scrubbing || volume.dragging ||
+            !spotifyCanvasAutoHide || !isPlaying || scrub.scrubbing ||
             lyricsOpen || queueOpen
         ) return@LaunchedEffect
         delay(SPOTIFY_CANVAS_CONTROLS_IDLE_MS)
@@ -1252,12 +1338,23 @@ fun NowPlayingScreen(
     // screen, the landscape one on the sleeve alone — the right column there is
     // full of horizontal sliders and a lyric list that should not be one stray
     // sideways drag away from changing the song.
-    val skipSwipeGesture = Modifier.pointerInput(showAudioPipeline, panelScrolling, controlsLocked) {
+    val skipSwipeGesture = Modifier.pointerInput(
+        showAudioPipeline,
+        panelScrolling,
+        controlsLocked,
+        carouselActive,
+    ) {
         if (showAudioPipeline || panelScrolling) return@pointerInput
         var total = 0f
         detectHorizontalDragGestures(
-            onDragStart = { total = 0f },
-            onDragCancel = { setSwipeOffset(0f) },
+            onDragStart = {
+                total = 0f
+                carouselFlick.reset()
+            },
+            onDragCancel = {
+                carouselFlick.reset()
+                releaseSwipe()
+            },
             onDragEnd = {
                 // The same two buzzes the transport glyphs give, so swiping the
                 // sleeve and tapping skip feel like one gesture with two
@@ -1268,6 +1365,28 @@ fun NowPlayingScreen(
                     // sleeve does not feel dead — it just says why it did not
                     // move on.
                     controlsLocked -> if (crossed) onBlockedControl()
+                    carouselActive -> when (
+                        carouselCommit(
+                            drag = total,
+                            velocity = carouselFlick.velocity,
+                            cardSize = carouselCardPx.floatValue,
+                            allowNext = hasNext,
+                            allowPrevious = hasPrevious,
+                        )
+                    ) {
+                        CarouselRelease.Next -> {
+                            haptics.play(Haptic.SkipNext)
+                            onNext()
+                        }
+                        CarouselRelease.Previous -> {
+                            haptics.play(Haptic.SkipPrevious)
+                            onPrevious()
+                        }
+                        // Falls back rather than staying where it was let go:
+                        // the deck reads as something put back down, and the
+                        // next release starts from a settled card.
+                        CarouselRelease.Return -> Unit
+                    }
                     total <= -swipeThreshold -> {
                         haptics.play(Haptic.SkipNext)
                         onNext()
@@ -1277,12 +1396,26 @@ fun NowPlayingScreen(
                         onPrevious()
                     }
                 }
-                setSwipeOffset(0f)
+                carouselFlick.reset()
+                releaseSwipe()
             },
             onHorizontalDrag = { _, delta ->
                 total += delta
-                // Damped: it's a hint, not a drag-to-position.
-                setSwipeOffset(total * 0.35f)
+                if (carouselActive) {
+                    // Straight to the sleeve: a card under a finger follows it
+                    // exactly, and this is the one place in the player where the
+                    // drag is the positioning rather than a hint at it.
+                    carouselFlick.add(total, SystemClock.uptimeMillis())
+                    carouselDrag.floatValue = carouselDragOffset(
+                        drag = total,
+                        cardSize = carouselCardPx.floatValue,
+                        allowNext = hasNext,
+                        allowPrevious = hasPrevious,
+                    )
+                } else {
+                    // Damped: it's a hint, not a drag-to-position.
+                    setSwipeOffset(total * 0.35f)
+                }
             },
         )
     }
@@ -1297,8 +1430,6 @@ fun NowPlayingScreen(
         haptics.play(Haptic.Select)
         scrub.release(onSeekFraction)
     }
-    val onVolumeChange: (Float) -> Unit = volume::drag
-    val onVolumeChangeFinished: () -> Unit = volume::release
 
     // Lyrics, output and queue, with the output name under them — the row both
     // layouts end on, and the only thing in the landscape player's left column
@@ -1342,6 +1473,7 @@ fun NowPlayingScreen(
                 hazeState = playerHaze,
                 accountName = accountName,
                 onDismiss = { showAudioOutput = false },
+                onOpenEqualizer = onOpenEqualizer,
                 onOpenPipeline = { showAudioPipeline = true },
             )
         }
@@ -1375,6 +1507,13 @@ fun NowPlayingScreen(
             LyricsOffsetSheet(
                 hazeState = playerHaze,
                 onDismiss = onDismissLyricsOffset,
+            )
+        }
+        if (showComments) {
+            CommentsSheet(
+                hazeState = playerHaze,
+                videoId = song.videoId,
+                onDismiss = { showComments = false },
             )
         }
     }
@@ -1516,6 +1655,21 @@ fun NowPlayingScreen(
                         } else {
                             null
                         },
+                        engagementRow = {
+                            EngagementChipRow(
+                                engagement = engagement,
+                                likeStatus = likeStatus,
+                                saved = trackSaved,
+                                signedIn = signedIn,
+                                onToggleLike = onToggleLike,
+                                onToggleDislike = onToggleDislike,
+                                onOpenComments = { showComments = true },
+                                onToggleSave = onToggleSave,
+                                onShare = onShareTrack,
+                                onDownload = onDownloadTrack,
+                                onStartMix = onStartMix,
+                            )
+                        },
                         scrubber = {
                             PlayerScrubber(
                                 shown = shown,
@@ -1548,17 +1702,6 @@ fun NowPlayingScreen(
                                 onNext = onNext,
                                 compact = compact,
                             )
-                        },
-                        volume = if (hideVolumeBar) {
-                            null
-                        } else {
-                            {
-                                VolumeRow(
-                                    value = { volume.level.value },
-                                    onValueChange = onVolumeChange,
-                                    onValueChangeFinished = onVolumeChangeFinished,
-                                )
-                            }
                         },
                     )
                 },
@@ -1679,8 +1822,7 @@ fun NowPlayingScreen(
         } else if (!tabletArtworkBackdrop && !spotifyCanvasPresentation) {
             ArtworkMeshBackdrop(
                 mesh = artMesh,
-                seam = if (canvasFirstPortrait) renderedCanvasBottom else if (heroMode) heroHeight else 0.dp,
-                modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                seam = if (canvasFirstPortrait) renderedCanvasBottom else if (heroMode) heroHeight else 0.dp,                modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
             )
         }
         fullArtworkBlurContent(
@@ -2347,6 +2489,12 @@ fun NowPlayingScreen(
                         // a band that breathed with the shrink would hand it
                         // back and forth on every play and pause.
                         .onGloballyPositioned { dismissBandTop = it.boundsInRoot().top }
+                        // The sleeve's drawn side, in pixels, straight from its
+                        // own measure pass — the one true answer, whether it came
+                        // off the player's width or the box's height. Read by the
+                        // gesture when a finger lifts, to size the commit as a
+                        // fraction of the card rather than of the screen.
+                        .onSizeChanged { carouselCardPx.floatValue = it.width.toFloat() }
                         .graphicsLayer {
                             // The paused shrink and the swipe nudge only make
                             // sense on the full sleeve.
@@ -2354,7 +2502,13 @@ fun NowPlayingScreen(
                             val idle = artScale + (1f - artScale) * collapse
                             scaleX = idle
                             scaleY = idle
-                            translationX = swipeSettle.value * (1f - collapse)
+                            // Dragged, the sleeve follows the finger exactly and
+                            // the spring is at zero; released, the arm resets and
+                            // the spring carries it home. The two are added rather
+                            // than chosen between, so the handover is invisible
+                            // whichever side of it this frame lands on.
+                            translationX = (carouselDrag.floatValue + swipeSettle.value) *
+                                (1f - collapse)
                         }
                         // Collapsed, the sleeve is the way back: tapping the
                         // thumbnail puts the queue or the lyrics away again.
@@ -2370,6 +2524,60 @@ fun NowPlayingScreen(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // ---- The deck ----
+                    // The covers either side of the sleeve, parked one gap out
+                    // and travelling with it.
+                    //
+                    // Children first, so they draw *under* the sleeve: the card
+                    // being played is the one on top of the pile, and a
+                    // neighbour that crossed over it while being brought in
+                    // would be the one thing in the deck that does not read as a
+                    // card at all.
+                    //
+                    // Offset from the same `carouselDrag` the sleeve moves by,
+                    // read at placement — a finger's worth of movement should
+                    // cost a placement pass, not a recomposition of the whole
+                    // player. Composed at all only while the deck is out and the
+                    // sleeve is not collapsed to a thumbnail, since a
+                    // neighbour's whole reason to exist is the sleeve's edge,
+                    // and a thumbnail on a left edge has none to show.
+                    if (carouselActive && !collapsePastSettling) {
+                        // A neighbour is the sleeve's own square, parked one pitch
+                        // — its side plus the gap — beyond it, and both numbers
+                        // are read off [artSize] at measure and placement time
+                        // rather than at composition: the sleeve changes size
+                        // through the collapse, and reading it here would
+                        // recompose the whole player once a frame to resize two
+                        // cards that are mostly off screen.
+                        //
+                        // No drag term in the offset. The sleeve's own layer
+                        // carries the movement and the neighbours sit inside it,
+                        // so the deck travels as one piece with a single write per
+                        // frame rather than three that have to agree.
+                        fun neighbourModifier(step: Int): Modifier = Modifier
+                            .layout { measurable, constraints ->
+                                val side = artSize().roundToPx()
+                                val placeable = measurable.measure(
+                                    constraints.constrain(Constraints.fixed(side, side)),
+                                )
+                                layout(placeable.width, placeable.height) {
+                                    placeable.placeRelative(0, 0)
+                                }
+                            }
+                            .offset {
+                                val pitch = artSize().toPx() + CAROUSEL_NEIGHBOUR_GAP.toPx()
+                                IntOffset((step * pitch).roundToInt(), 0)
+                            }
+                        CarouselNeighbourCard(
+                            url = neighbourArtwork(queue, queueIndex, -1),
+                            modifier = neighbourModifier(-1),
+                        )
+                        CarouselNeighbourCard(
+                            url = neighbourArtwork(queue, queueIndex, +1),
+                            modifier = neighbourModifier(+1),
+                        )
+                    }
+
                     // The sleeve proper. Separated from the box around it so
                     // the banner can dissolve the card — shadow, corners, tile
                     // and all — without taking the stats line with it.
@@ -2817,7 +3025,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            // ---- Bottom: lyric strip, scrubber, transport, volume, toggles ----
+            // ---- Bottom: lyric strip, scrubber, transport, toggles ----
             // One block, measured at its natural height and pinned to the foot
             // of the player. Whatever is left over above it is the artwork's,
             // which is what keeps this row of controls in the same place on
@@ -2894,6 +3102,33 @@ fun NowPlayingScreen(
                         .padding(vertical = 4.dp),
                 )
             }
+
+            // The engagement row, above the scrubber — where YouTube Music
+            // puts it, and where the eye already is by the time the track is
+            // playing: the title, then the controls for this track, then the
+            // seek bar. Below the scrubber it would sit between the transport
+            // and the action row, which is a row about *how* the queue plays
+            // and would end up carrying a row about *this* track.
+            //
+            // It is drawn for a local file too — a downloaded track has no
+            // YouTube identity to rate, so the rating chips are the ones that
+            // go; the share and download ones stay, because a file on the
+            // device can still be shared.
+            EngagementChipRow(
+                engagement = engagement,
+                likeStatus = likeStatus,
+                saved = trackSaved,
+                signedIn = signedIn,
+                onToggleLike = onToggleLike,
+                onToggleDislike = onToggleDislike,
+                onOpenComments = { showComments = true },
+                onToggleSave = onToggleSave,
+                onShare = onShareTrack,
+                onDownload = onDownloadTrack,
+                onStartMix = onStartMix,
+            )
+            Spacer(Modifier.height(6.dp))
+
             val transitionWindow by AppSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             PlayerScrubber(
                 shown = shown,
@@ -2919,10 +3154,10 @@ fun NowPlayingScreen(
             }
 
             // The transport rides midway between the two blocks it separates:
-            // the scrubber above it, and the volume bar and toggle row below,
-            // which sit close enough together to read as one. Both of its own
-            // gaps take half the spread, so on a tall screen it holds the
-            // centre rather than drifting up under the seek bar.
+            // the scrubber above it, and the toggle row below, which sits close
+            // enough to read as one. Both of its own gaps take half the spread,
+            // so on a tall screen it holds the centre rather than drifting up
+            // under the seek bar.
             Spacer(Modifier.height(8.dp + controlSpread / 2))
 
             TransportRow(
@@ -2936,25 +3171,10 @@ fun NowPlayingScreen(
                 onNext = onNext,
             )
 
-            // Keep the volume slot's full footprint when its contents are
-            // hidden. Removing the slot itself shortened the controls by 50dp
-            // and moved every control below it. A display preference should not
-            // change the half-player's geometry.
+            // The gap the volume bar used to sit in, now the space between the
+            // transport and the action row. It keeps the two reading as one
+            // group while the artwork above takes the room that was freed.
             Spacer(Modifier.height(12.dp + controlSpread / 2))
-
-            if (!hideVolumeBar) {
-                VolumeRow(
-                    value = { volume.level.value },
-                    onValueChange = onVolumeChange,
-                    onValueChangeFinished = onVolumeChangeFinished,
-                )
-            } else {
-                Spacer(Modifier.height(VOLUME_ROW_HEIGHT))
-            }
-
-            // The volume slider already has 13dp below its drawn track.
-            // Balance that invisible inset with the caption gap below the icons.
-            Spacer(Modifier.height(6.dp))
 
             playerActions()
             Spacer(Modifier.height(18.dp))

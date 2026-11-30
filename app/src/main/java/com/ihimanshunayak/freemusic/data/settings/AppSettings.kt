@@ -145,6 +145,23 @@ enum class AutomixPerformanceMode(val inferenceThreads: Int) {
     PERFORMANCE(4),
 }
 
+/**
+ * How hard Music Haptics drives the motor, and whether it runs at all.
+ *
+ * [scale] multiplies every strike, so this is a usability control first: the
+ * motor runs for the whole of every track, which is a real and continuous
+ * battery cost, and [OFF] is the only switch that stops it. Below that the
+ * levels exist because the right strength is a property of the phone and of
+ * how the phone is being held, not of the music — a phone in a pocket wants
+ * more than one resting on a desk.
+ */
+enum class MusicHapticsMode(val scale: Double) {
+    OFF(0.0),
+    LOW(0.55),
+    MEDIUM(0.8),
+    HIGH(1.0),
+}
+
 /** Stable persisted ordering for each on-device music library. */
 enum class LocalMusicSort {
     TITLE_ASC,
@@ -293,6 +310,15 @@ object AppSettings {
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
     val skipSilence = MutableStateFlow(false)
 
+    /**
+     * Vibrate the phone in time with the music. Off by default, like
+     * [smartFadeEnabled], and for the same reason: both spend a background
+     * decode per track to do their job.
+     *
+     * See [com.ihimanshunayak.freemusic.playback.haptics.MusicHaptics].
+     */
+    val musicHapticsMode = MutableStateFlow(MusicHapticsMode.OFF)
+
     /** Requested PCM representation at the Android AudioTrack boundary. */
     val outputPcmMode = MutableStateFlow(OutputPcmMode.PCM_16)
 
@@ -418,9 +444,6 @@ object AppSettings {
     /** Stop playback when the app is swiped away from the recent apps screen. */
     val stopOnTaskRemoved = MutableStateFlow(false)
 
-    /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
-    val hideVolumeBar = MutableStateFlow(false)
-
     /** Hides the "Playing from" / "Played by" caption at the top of the main player. */
     val hideSongStatus = MutableStateFlow(false)
 
@@ -495,6 +518,23 @@ object AppSettings {
 
     /** Tries Spotify before Apple Music and the other animated-art providers. */
     val prioritizeSpotifyCanvas = MutableStateFlow(false)
+
+    /**
+     * Unlocks the redesigned player: the sleeve becomes a carousel the next and
+     * previous tracks can be swiped in from, rather than a single card that only
+     * leans at a sideways drag.
+     *
+     * Off by default, and deliberately so. Everything behind this switch is a
+     * different way of drawing and driving the player — new artwork cards, new
+     * gesture arbitration, new timing — and a player is where someone is most
+     * likely to be annoyed by a change they did not ask for. Leaving it off
+     * means the app as shipped is exactly the app that was reviewed, and the
+     * new surface is opted into rather than inflicted.
+     *
+     * The gate is one switch rather than a scattering of flags so the two
+     * players can be reasoned about as two, not as a matrix.
+     */
+    val playerCarouselEnabled = MutableStateFlow(false)
 
     /**
      * Blows the player's cover art out to a full-bleed banner running off the
@@ -580,6 +620,16 @@ object AppSettings {
      */
     val replayGenres = MutableStateFlow(true)
 
+    /**
+     * Whether a song row shows how many times it has been played on this device.
+     *
+     * The number is a counter that comes out of [ListeningStats] and only ever
+     * grows on this device — the same model as the Replay totals. A small badge
+     * sits to the right of the duration; off, the row is exactly the row it
+     * used to be, with no empty gap where the count would have gone.
+     */
+    val showPlayCounts = MutableStateFlow(true)
+
     // ── Library ─────────────────────────────────────────────────────────────
 
     /** Hides short clips, recorder output and non-music formats from Local Music. */
@@ -646,6 +696,21 @@ object AppSettings {
 
     /** How many playlists [pinnedPlaylists] can hold at once. */
     const val MAX_PINNED_PLAYLISTS = 5
+
+    // ── Notifications ───────────────────────────────────────────────────
+
+    /**
+     * The version the notification list was last read at, or empty for never.
+     *
+     * The list is composed from things the app already knows — an available
+     * update, transfers in flight, the newest releases — and all of them are
+     * *states*, not events, so there is no unread flag to set on any of them.
+     * Storing the version instead makes "unread" mean "there is an update newer
+     * than the one you last looked at", which is the only piece of the list
+     * that is genuinely new information rather than something the user just
+     * did or is watching happen.
+     */
+    val notificationsSeenVersion = MutableStateFlow("")
 
     // ── Scrobbling ──────────────────────────────────────────────────────
 
@@ -714,6 +779,63 @@ object AppSettings {
 
     /** The notice about what connecting an account actually does has been read. */
     val discordInfoDismissed = MutableStateFlow(false)
+
+    /**
+     * Local profile override fields, surfaced on the Account & Integrations
+     * page's profile hero and edited through [com.ihimanshunayak.freemusic.ui.components.EditProfileDialog].
+     *
+     * Each is a String — empty string means "fall back to the signed-in
+     * account's own value" rather than "blank". A blank display name is not a
+     * legal value to persist: the dialog refuses to save a blank one, and
+     * these flows are the source of truth *for the override* rather than for
+     * what the user is called.
+     *
+     * The avatar override is a `content://` or `file://` URI string the
+     * dialog copies into the app's files dir at pick time, so the URI itself
+     * is what persists — it is read with `ContentResolver.openInputStream`
+     * and decoded with `coil` exactly like any other remote image.
+     */
+    val displayNameOverride = MutableStateFlow("")
+    val statusLineOverride = MutableStateFlow("")
+    val bioOverride = MutableStateFlow("")
+    val avatarOverrideUri = MutableStateFlow("")
+
+    /**
+     * Edit-Profile dialog fields (v1.21). The four follow the same
+     * "empty means fall back" contract as the existing overrides above,
+     * so a sign-in refresh does not blank a name the user has already
+     * typed: a blank override leaves the YouTube account's own value
+     * in place rather than overwriting it with an empty string.
+     *
+     * [emailOverride] sits between the two groups: it overrides the
+     * YouTube account's own email because the dialog no longer reads
+     * `account.email` directly — the user may have a different address
+     * they want shown on their public profile.
+     */
+    val fullNameOverride = MutableStateFlow("")
+    val phoneOverride = MutableStateFlow("")
+    val emailOverride = MutableStateFlow("")
+    val usernameOverride = MutableStateFlow("")
+
+    /**
+     * Whether the user has paused system-wide notifications from the
+     * Settings hub. Read by [NotificationFeed] / the playback service
+     * to suppress the bell badge, the post-play track-change toast, and
+     * the system notification when a new track starts. Default false:
+     * the first-run experience shows notifications on; this toggle is
+     * the way back to silent mode.
+     */
+    val notificationsPaused = MutableStateFlow(false)
+
+    /**
+     * Public links the Settings hub surfaces (FAQ, Terms, Privacy).
+     * Hard-coded defaults are placeholders; an explicit settings row
+     * to edit them lives in "General settings" → "About" so the values
+     * can be retargeted without shipping a new build.
+     */
+    val faqUrl = MutableStateFlow("https://example.com/faq")
+    val termsUrl = MutableStateFlow("https://example.com/terms")
+    val privacyUrl = MutableStateFlow("https://example.com/privacy")
 
     /** Published by PlaybackService so the UI can open the system equalizer. */
     val audioSessionId = MutableStateFlow(0)
@@ -825,6 +947,11 @@ object AppSettings {
             )
         }.getOrDefault(AutomixPerformanceMode.BALANCED)
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        musicHapticsMode.value = runCatching {
+            MusicHapticsMode.valueOf(
+                prefs.getString(KEY_MUSIC_HAPTICS_MODE, null) ?: MusicHapticsMode.OFF.name,
+            )
+        }.getOrDefault(MusicHapticsMode.OFF)
         outputPcmMode.value = runCatching {
             OutputPcmMode.valueOf(
                 prefs.getString(KEY_OUTPUT_PCM_MODE, OutputPcmMode.PCM_16.name)
@@ -859,7 +986,6 @@ object AppSettings {
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
         stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, false)
-        hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, false)
@@ -867,6 +993,18 @@ object AppSettings {
         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
+        displayNameOverride.value = prefs.getString(KEY_DISPLAY_NAME_OVERRIDE, "").orEmpty()
+        statusLineOverride.value = prefs.getString(KEY_STATUS_LINE_OVERRIDE, "").orEmpty()
+        bioOverride.value = prefs.getString(KEY_BIO_OVERRIDE, "").orEmpty()
+        avatarOverrideUri.value = prefs.getString(KEY_AVATAR_OVERRIDE_URI, "").orEmpty()
+        fullNameOverride.value = prefs.getString(KEY_FULL_NAME_OVERRIDE, "").orEmpty()
+        phoneOverride.value = prefs.getString(KEY_PHONE_OVERRIDE, "").orEmpty()
+        emailOverride.value = prefs.getString(KEY_EMAIL_OVERRIDE, "").orEmpty()
+        usernameOverride.value = prefs.getString(KEY_USERNAME_OVERRIDE, "").orEmpty()
+        notificationsPaused.value = prefs.getBoolean(KEY_NOTIFICATIONS_PAUSED, false)
+        faqUrl.value = prefs.getString(KEY_FAQ_URL, "").orEmpty().ifBlank { "https://example.com/faq" }
+        termsUrl.value = prefs.getString(KEY_TERMS_URL, "").orEmpty().ifBlank { "https://example.com/terms" }
+        privacyUrl.value = prefs.getString(KEY_PRIVACY_URL, "").orEmpty().ifBlank { "https://example.com/privacy" }
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
@@ -879,6 +1017,7 @@ object AppSettings {
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
+        playerCarouselEnabled.value = prefs.getBoolean(KEY_PLAYER_CAROUSEL, false)
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         legacyMeshGradient.value = prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)
         lastPlayerScreen.value = runCatching {
@@ -911,12 +1050,14 @@ object AppSettings {
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = prefs.getString(KEY_SPOTIFY_SPDC_TOKEN, "").orEmpty()
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
+        showPlayCounts.value = prefs.getBoolean(KEY_SHOW_PLAY_COUNTS, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
         downloadedMusicSort.value = readLocalMusicSort(KEY_DOWNLOADED_MUSIC_SORT)
         localMusicViewType.value = readLibraryViewType(KEY_LOCAL_MUSIC_VIEW_TYPE)
         downloadedMusicViewType.value = readLibraryViewType(KEY_DOWNLOADED_MUSIC_VIEW_TYPE)
         homeRecentsViewType.value = readLibraryViewType(KEY_HOME_RECENTS_VIEW_TYPE)
+        notificationsSeenVersion.value = prefs.getString(KEY_NOTIFICATIONS_SEEN_VERSION, "").orEmpty()
         librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
             ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
             ?: LibrarySort.DEFAULT
@@ -1121,6 +1262,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
     }
 
+    fun setMusicHapticsMode(value: MusicHapticsMode) {
+        musicHapticsMode.value = value
+        prefs.edit().putString(KEY_MUSIC_HAPTICS_MODE, value.name).apply()
+    }
+
     fun setDolbyAtmos(value: Boolean) {
         dolbyAtmos.value = value
         prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value).apply()
@@ -1223,11 +1369,6 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_STOP_ON_TASK_REMOVED, value).apply()
     }
 
-    fun setHideVolumeBar(value: Boolean) {
-        hideVolumeBar.value = value
-        prefs.edit().putBoolean(KEY_HIDE_VOLUME_BAR, value).apply()
-    }
-
     fun setHideSongStatus(value: Boolean) {
         hideSongStatus.value = value
         prefs.edit().putBoolean(KEY_HIDE_SONG_STATUS, value).apply()
@@ -1264,6 +1405,121 @@ object AppSettings {
     fun setLiquidGlass(value: Boolean) {
         liquidGlass.value = value
         prefs.edit().putBoolean(KEY_LIQUID_GLASS, value).apply()
+    }
+
+    /**
+     * Persist a free-text display name override. The dialog is responsible for
+     * trimming and refusing blank values; this setter is the persistence
+     * half and trusts whatever it is handed.
+     */
+    fun setDisplayNameOverride(value: String) {
+        val normalized = value.trim()
+        if (displayNameOverride.value == normalized) return
+        displayNameOverride.value = normalized
+        prefs.edit().putString(KEY_DISPLAY_NAME_OVERRIDE, normalized).apply()
+    }
+
+    /**
+     * Persist a free-text status line override (one short sentence, the
+     * dialog enforces length). Empty clears the override.
+     */
+    fun setStatusLineOverride(value: String) {
+        val normalized = value.trim()
+        if (statusLineOverride.value == normalized) return
+        statusLineOverride.value = normalized
+        prefs.edit().putString(KEY_STATUS_LINE_OVERRIDE, normalized).apply()
+    }
+
+    /**
+     * Persist a free-text bio override. Longer than the status line, but
+     * still local-only and never sent anywhere.
+     */
+    fun setBioOverride(value: String) {
+        val normalized = value.trim()
+        if (bioOverride.value == normalized) return
+        bioOverride.value = normalized
+        prefs.edit().putString(KEY_BIO_OVERRIDE, normalized).apply()
+    }
+
+    /**
+     * Persist a local avatar override URI. Empty string clears the override
+     * and the hero falls back to the YouTube account's thumbnail.
+     */
+    fun setAvatarOverrideUri(value: String) {
+        val normalized = value.trim()
+        if (avatarOverrideUri.value == normalized) return
+        avatarOverrideUri.value = normalized
+        prefs.edit().putString(KEY_AVATAR_OVERRIDE_URI, normalized).apply()
+    }
+
+    /**
+     * Edit-Profile setters (v1.21). Same trim + "no-op if unchanged"
+     * contract as the existing four overrides above. The dialog hands
+     * us the user's text and we round-trip it to `prefs` synchronously;
+     * the hero / Settings row read the flows in composition and pick
+     * up the new value on the next recomposition.
+     */
+    fun setFullNameOverride(value: String) {
+        val normalized = value.trim()
+        if (fullNameOverride.value == normalized) return
+        fullNameOverride.value = normalized
+        prefs.edit().putString(KEY_FULL_NAME_OVERRIDE, normalized).apply()
+    }
+
+    fun setPhoneOverride(value: String) {
+        val normalized = value.trim()
+        if (phoneOverride.value == normalized) return
+        phoneOverride.value = normalized
+        prefs.edit().putString(KEY_PHONE_OVERRIDE, normalized).apply()
+    }
+
+    fun setEmailOverride(value: String) {
+        val normalized = value.trim()
+        if (emailOverride.value == normalized) return
+        emailOverride.value = normalized
+        prefs.edit().putString(KEY_EMAIL_OVERRIDE, normalized).apply()
+    }
+
+    fun setUsernameOverride(value: String) {
+        // Username is stored *with* the leading @ stripped — the dialog
+        // shows it in front, the canonical form does not, and the Settings
+        // row re-adds it on the way back out.
+        val withoutAt = value.trim().removePrefix("@")
+        if (usernameOverride.value == withoutAt) return
+        usernameOverride.value = withoutAt
+        prefs.edit().putString(KEY_USERNAME_OVERRIDE, withoutAt).apply()
+    }
+
+    /**
+     * Whether the user has paused system-wide notifications from the
+     * Settings hub. Drives the bell-badge visibility on the Profile
+     * page and the post-play notification suppression in PlaybackService.
+     */
+    fun setNotificationsPaused(value: Boolean) {
+        if (notificationsPaused.value == value) return
+        notificationsPaused.value = value
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_PAUSED, value).apply()
+    }
+
+    fun setFaqUrl(value: String) {
+        val normalized = value.trim()
+        if (faqUrl.value == normalized) return
+        faqUrl.value = normalized
+        prefs.edit().putString(KEY_FAQ_URL, normalized).apply()
+    }
+
+    fun setTermsUrl(value: String) {
+        val normalized = value.trim()
+        if (termsUrl.value == normalized) return
+        termsUrl.value = normalized
+        prefs.edit().putString(KEY_TERMS_URL, normalized).apply()
+    }
+
+    fun setPrivacyUrl(value: String) {
+        val normalized = value.trim()
+        if (privacyUrl.value == normalized) return
+        privacyUrl.value = normalized
+        prefs.edit().putString(KEY_PRIVACY_URL, normalized).apply()
     }
 
     fun setHighPerformanceMode(value: Boolean) {
@@ -1424,6 +1680,11 @@ object AppSettings {
     fun setPrioritizeSpotifyCanvas(value: Boolean) {
         prioritizeSpotifyCanvas.value = value
         prefs.edit().putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, value).apply()
+    }
+
+    fun setPlayerCarouselEnabled(value: Boolean) {
+        playerCarouselEnabled.value = value
+        prefs.edit().putBoolean(KEY_PLAYER_CAROUSEL, value).apply()
     }
 
     fun setFullBleedArtwork(value: Boolean) {
@@ -1636,6 +1897,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_REPLAY_GENRES, value).apply()
     }
 
+    fun setShowPlayCounts(value: Boolean) {
+        showPlayCounts.value = value
+        prefs.edit().putBoolean(KEY_SHOW_PLAY_COUNTS, value).apply()
+    }
+
     fun setFilterNonMusicAudio(value: Boolean) {
         filterNonMusicAudio.value = value
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value).apply()
@@ -1804,6 +2070,13 @@ object AppSettings {
         return browseId in updated
     }
 
+    /** Records that the notification list has been seen at [version]. */
+    fun markNotificationsSeen(version: String) {
+        if (notificationsSeenVersion.value == version) return
+        notificationsSeenVersion.value = version
+        prefs.edit().putString(KEY_NOTIFICATIONS_SEEN_VERSION, version).apply()
+    }
+
     private fun readDetailSongSorts(): Map<String, SongSort> =
         prefs.getString(KEY_DETAIL_SONG_SORTS, null)
             ?.split(",")
@@ -1939,6 +2212,7 @@ object AppSettings {
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
     private const val KEY_SKIP_SILENCE = "skip_silence"
+    private const val KEY_MUSIC_HAPTICS_MODE = "music_haptics_mode"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_PREFER_USB_DAC = "prefer_usb_dac"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
@@ -1962,7 +2236,6 @@ object AppSettings {
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
-    private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
@@ -1970,6 +2243,23 @@ object AppSettings {
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
+    private const val KEY_DISPLAY_NAME_OVERRIDE = "display_name_override"
+    private const val KEY_STATUS_LINE_OVERRIDE = "status_line_override"
+    private const val KEY_BIO_OVERRIDE = "bio_override"
+    private const val KEY_AVATAR_OVERRIDE_URI = "avatar_override_uri"
+    // Edit-Profile v1.21 fields. The new dialog shows four fields (Full
+    // name, Phone, Email, Username) where the old one had three (Display
+    // name, Status, Bio); the new ones are stored separately so a
+    // downgrade to a v1.20 build does not lose the user's avatar / bio /
+    // status — only the new four would be missing.
+    private const val KEY_FULL_NAME_OVERRIDE = "full_name_override"
+    private const val KEY_PHONE_OVERRIDE = "phone_override"
+    private const val KEY_EMAIL_OVERRIDE = "email_override"
+    private const val KEY_USERNAME_OVERRIDE = "username_override"
+    private const val KEY_NOTIFICATIONS_PAUSED = "notifications_paused"
+    private const val KEY_FAQ_URL = "faq_url"
+    private const val KEY_TERMS_URL = "terms_url"
+    private const val KEY_PRIVACY_URL = "privacy_url"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
@@ -1977,6 +2267,7 @@ object AppSettings {
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
     private const val KEY_SPOTIFY_CANVAS_AUTO_HIDE = "spotify_canvas_auto_hide"
     private const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
+    private const val KEY_PLAYER_CAROUSEL = "player_carousel"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
@@ -1987,6 +2278,7 @@ object AppSettings {
     private const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
     private const val KEY_PAXSENIX_API_KEY = "paxsenix_api_key"
     private const val KEY_REPLAY_GENRES = "replay_genres"
+    private const val KEY_SHOW_PLAY_COUNTS = "show_play_counts"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
@@ -1995,6 +2287,7 @@ object AppSettings {
     private const val KEY_LOCAL_MUSIC_VIEW_TYPE = "local_music_view_type"
     private const val KEY_DOWNLOADED_MUSIC_VIEW_TYPE = "downloaded_music_view_type"
     private const val KEY_HOME_RECENTS_VIEW_TYPE = "home_recents_view_type"
+    private const val KEY_NOTIFICATIONS_SEEN_VERSION = "notifications_seen_version"
     private const val KEY_LOCAL_MUSIC_FOLDER_URI = "local_music_folder_uri"
     private const val KEY_WEBDAV_URL = "webdav_url"
     private const val KEY_WEBDAV_USERNAME = "webdav_username"
