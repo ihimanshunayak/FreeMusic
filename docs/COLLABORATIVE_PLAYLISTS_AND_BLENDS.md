@@ -418,4 +418,3 @@ scheme carries the type in the authority
 (`https://<host>/playlist/invite/<token>`). They need two expressions — one
 regex accepting both would also accept `freemusic://party/playlist/invite/...`
 as a playlist invitation.
-

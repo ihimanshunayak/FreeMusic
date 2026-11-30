@@ -86,7 +86,7 @@ class LocalLibraryRepository {
                 val track = toTrack(file) ?: return@walk
                 found.add(track)
                 count++
-            } 
+            }
             counts[folder.path] = count
         }
 

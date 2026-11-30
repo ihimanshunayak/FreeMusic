@@ -26,4 +26,3 @@ foreach ($locale in @('') + $locales) {
     $text = $text.Replace('</resources>', "$insert</resources>")
     [System.IO.File]::WriteAllText($path, $text, $utf8NoBom)
 }
-
