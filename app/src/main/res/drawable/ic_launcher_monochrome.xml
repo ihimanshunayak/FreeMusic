@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon uses the same white silhouette as the in-app brand mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:pivotX="512" android:pivotY="512" android:scaleX="0.76" android:scaleY="0.76">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M396,314 H628 C678,314 718,354 718,404 V636 C718,686 678,726 628,726 H396 C346,726 306,686 306,636 V404 C306,354 346,314 396,314 Z M536,400 C536,386 547,375 560,375 C573,375 584,386 584,400 V592 C584,644 542,686 490,686 C438,686 396,644 396,592 C396,540 438,498 490,498 C506,498 522,502 536,510 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="52"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M376,190 H292 C246,190 212,224 212,270 V365 M648,190 H732 C778,190 812,224 812,270 V365 M212,659 V754 C212,800 246,834 292,834 H376 M812,659 V754 C812,800 778,834 732,834 H648" />
+</group>
+</vector>
