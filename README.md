@@ -8,9 +8,11 @@
 
 An open-source Android music player with background playback, lyrics, a local library and artwork-driven colors.
 
-[**Download Android APK**](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-universal-release.apk) · [**Explore the app**](https://freemusic-android.dustypheasant16.chatgpt.site/) · [Release notes](https://github.com/ihimanshunayak/FreeMusic/releases/latest)
+[**Get FreeMusic for Android**](https://freemusic-android.dustypheasant16.chatgpt.site/download.html) · [**Explore the app**](https://freemusic-android.dustypheasant16.chatgpt.site/) · [Release notes](https://github.com/ihimanshunayak/FreeMusic/releases/latest)
 
 Android 8.0 or newer · GPLv3 · Windows development build available
+
+[हिन्दी में पढ़ें](README.hi.md)
 
 </div>
 
@@ -38,12 +40,17 @@ Interface previews may show development builds. [See more screenshots](https://f
 | **Android** | Stable | Install the signed APK from [Releases](https://github.com/ihimanshunayak/FreeMusic/releases) |
 | **Windows** | New | See [desktop/README.md](desktop/README.md) — `.\gradlew.bat :desktop:run` |
 
+<details>
+<summary>Developer notes: Android and Windows architecture</summary>
+
 Both platforms share the same data layer: the YouTube Music client
 (InnerTubeX), the stream extractor (NewPipeExtractor) and the script engine
 (Rhino) are plain JVM libraries, so search, stream resolution and metadata behave
 identically on either. Only the UI toolkit and the audio backend differ —
 Jetpack Compose and ExoPlayer on Android, Compose Fluent UI (the Kotlin port of
 WinUI 3's design system) and libVLC on Windows.
+
+</details>
 
 ---
 
@@ -80,6 +87,8 @@ WinUI 3's design system) and libVLC on Windows.
 ---
 
 ## Download
+
+Compare file sizes and get step-by-step help in the [Android download and installation guide](https://freemusic-android.dustypheasant16.chatgpt.site/download.html) · [हिन्दी गाइड](https://freemusic-android.dustypheasant16.chatgpt.site/download-hi.html).
 
 **[Download the universal Android APK](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-universal-release.apk)** if you are unsure which architecture your device uses. Requires Android 8.0 or newer.
 
