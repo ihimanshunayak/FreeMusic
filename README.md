@@ -2,9 +2,15 @@
 
 <img src="app/src/main/ic_launcher-playstore.png" alt="Free Music icon" width="160" />
 
-# Free Music
+# FreeMusic
 
-### Aesthetic music client
+### Your music. Your way.
+
+An open-source Android music player with background playback, lyrics, a local library and artwork-driven colors.
+
+[**Download Android APK**](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-universal-release.apk) · [**Explore the app**](https://freemusic-android.dustypheasant16.chatgpt.site/) · [Release notes](https://github.com/ihimanshunayak/FreeMusic/releases/latest)
+
+Android 8.0 or newer · GPLv3 · Windows development build available
 
 </div>
 
@@ -12,6 +18,18 @@
 > Free Music is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
 
 ---
+
+## See FreeMusic
+
+<table>
+  <tr>
+    <td><img src="docs/marketing/discover.jpg" alt="FreeMusic discovery screen with albums and music recommendations" width="260" /></td>
+    <td><img src="docs/marketing/player.jpg" alt="FreeMusic player with album artwork and playback controls" width="260" /></td>
+    <td><img src="docs/marketing/lyrics.jpg" alt="FreeMusic synchronized lyrics screen" width="260" /></td>
+  </tr>
+</table>
+
+Interface previews may show development builds. [See more screenshots](https://freemusic-android.dustypheasant16.chatgpt.site/#screens) and check the [current release notes](https://github.com/ihimanshunayak/FreeMusic/releases/latest) for shipped features.
 
 ## Platforms
 
@@ -32,7 +50,7 @@ WinUI 3's design system) and libVLC on Windows.
 ## Features
 
 ### Playback
-- **Search, browse and play** anything available on YouTube Music.
+- **Search, browse and play** tracks, artists, albums and playlists from available sources.
 - **Hi-Res lossless audio** - FLAC/ALAC from a configured module source, with YouTube Music as fallback.
 - **Gapless playback with true crossfade**, adjustable 0-12s.
 - **Automix [Beta]** - DJ-style transitions with beat-matching and tempo-stretching.
@@ -63,7 +81,22 @@ WinUI 3's design system) and libVLC on Windows.
 
 ## Download
 
-Grab the latest signed APK from the [Releases](https://github.com/ihimanshunayak/FreeMusic/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
+**[Download the universal Android APK](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-universal-release.apk)** if you are unsure which architecture your device uses. Requires Android 8.0 or newer.
+
+| APK | Choose this for |
+| --- | --- |
+| [Universal](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-universal-release.apk) | All supported architectures in one APK |
+| [ARM64](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-arm64-v8a-release.apk) | Most recent Android phones and tablets |
+| [ARMv7](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-armeabi-v7a-release.apk) | Older 32-bit ARM devices |
+| [x86_64](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/app-prod-x86_64-release.apk) | Compatible Intel devices and emulators |
+
+1. Download the APK on your Android device.
+2. Open the downloaded file. If Android asks, allow installs from the browser or file manager you are using.
+3. Complete Android’s installation prompts and open FreeMusic.
+
+[Release notes and all files](https://github.com/ihimanshunayak/FreeMusic/releases/latest) · [SHA-256 checksums](https://github.com/ihimanshunayak/FreeMusic/releases/latest/download/SHA256SUMS.txt)
+
+Installing an update? Use the same app variant and signing source to keep Android’s update compatibility.
 
 Looking for what has already been built and shipped? See the [Project Status & Work Summary](docs/PROJECT_STATUS.md) — every delivered feature, the release history, the test coverage and the build runbook.
 
